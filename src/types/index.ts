@@ -9,7 +9,9 @@ export interface SpotifyUser {
   external_urls: { spotify: string }
 }
 
-// El "álbum del día" que devuelve nuestro backend (generado por Claude).
+// El "Descubrimiento del día" que devuelve nuestro backend (ver GLOSSARY.md).
+// Los textos y datos los genera Claude; coverUrl y spotifyUrl salen de
+// Spotify, y solo llega si el álbum está disponible ahí.
 export interface DailyPick {
   album: string
   artist: string
@@ -21,4 +23,6 @@ export interface DailyPick {
   worldContext: string
   whyYou: string
   listenFor: string
+  coverUrl: string
+  spotifyUrl: string
 }

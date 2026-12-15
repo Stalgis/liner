@@ -2,7 +2,7 @@
 // Vercel detecta esta carpeta api/ y expone cada archivo como un endpoint.
 // La ANTHROPIC_API_KEY se toma de las Environment Variables del proyecto en
 // Vercel (NO del .env local, que no se sube).
-import { generateDaily } from '../server/daily-core.js'
+import { bearerToken, generateDaily } from '../server/daily-core.js'
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -11,6 +11,9 @@ export default async function handler(req, res) {
   }
 
   // Vercel parsea el JSON del body automáticamente en req.body.
-  const { status, body } = await generateDaily(req.body)
+  const { status, body } = await generateDaily(
+    req.body,
+    bearerToken(req.headers.authorization),
+  )
   return res.status(status).json(body)
 }

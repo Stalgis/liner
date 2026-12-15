@@ -8,13 +8,16 @@ import dotenv from 'dotenv'
 dotenv.config({ path: ['.env.local', '.env'] })
 
 import express from 'express'
-import { generateDaily } from './daily-core.js'
+import { bearerToken, generateDaily } from './daily-core.js'
 
 const app = express()
 app.use(express.json())
 
 app.post('/api/daily', async (req, res) => {
-  const { status, body } = await generateDaily(req.body)
+  const { status, body } = await generateDaily(
+    req.body,
+    bearerToken(req.headers.authorization),
+  )
   res.status(status).json(body)
 })
 

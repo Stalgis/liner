@@ -1,6 +1,6 @@
 # Liner
 
-Descubrimiento musical diario: usando tus datos de Spotify, Liner te recomienda cada día un álbum, un artista y una canción — y te cuenta la historia detrás (como las viejas *liner notes*) antes de darle play.
+Descubrimiento musical diario: usando tus datos de Spotify, Liner te propone cada día un álbum que probablemente no conocés — y te cuenta la historia detrás (como las viejas *liner notes*) antes de darle play.
 
 React + TypeScript + Vite en el frontend, con un backend Express que habla con la API de Claude.
 

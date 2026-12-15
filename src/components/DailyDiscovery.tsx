@@ -15,22 +15,6 @@ import type { DailyPick } from '../types'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 
-// Gradientes para la "tapa" del álbum (no tenemos la portada real todavía;
-// elegimos uno de forma determinista según el nombre).
-const GRADIENTS: [string, string][] = [
-  ['#1ED760', '#0b3b22'],
-  ['#0e3b5c', '#0a0f14'],
-  ['#1f6f43', '#101417'],
-  ['#3a2f2a', '#121212'],
-  ['#14323f', '#0a1417'],
-]
-
-function gradientFor(seed: string): [string, string] {
-  let h = 0
-  for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) >>> 0
-  return GRADIENTS[h % GRADIENTS.length]
-}
-
 function Section({
   icon: Icon,
   label,
@@ -103,7 +87,11 @@ function DailyDiscovery({ userId }: DailyDiscoveryProps) {
         const date = new Date().toISOString().slice(0, 10)
         const res = await fetch('/api/daily', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            // El backend usa el token para confirmar que el álbum esté en Spotify.
+            Authorization: `Bearer ${token}`,
+          },
           body: JSON.stringify({ userId, date, ...taste }),
         })
         if (!res.ok) {
@@ -160,19 +148,16 @@ function DailyDiscovery({ userId }: DailyDiscoveryProps) {
 
   if (!pick) return null
 
-  const [from, to] = gradientFor(pick.album + pick.artist)
-
   return (
     <Card className="w-full">
       <CardContent className="flex flex-col gap-6 p-6">
         {/* Encabezado: tapa + datos */}
         <div className="flex flex-col gap-4 sm:flex-row">
-          <div
-            className="flex size-28 shrink-0 items-center justify-center self-center overflow-hidden rounded-md sm:self-start"
-            style={{ backgroundImage: `linear-gradient(140deg, ${from}, ${to})` }}
-          >
-            <Music2 className="size-10 text-white/80" />
-          </div>
+          <img
+            src={pick.coverUrl}
+            alt={`Tapa de ${pick.album}`}
+            className="size-28 shrink-0 self-center rounded-md object-cover sm:self-start"
+          />
           <div className="flex flex-col gap-1 text-center sm:text-left">
             <span className="inline-flex items-center justify-center gap-1.5 self-center text-xs font-semibold uppercase tracking-wide text-spotify sm:self-start">
               <CalendarDays className="size-4" />
@@ -185,6 +170,15 @@ function DailyDiscovery({ userId }: DailyDiscoveryProps) {
               {pick.artist} · {pick.year} · {pick.genre}
             </p>
             <p className="mt-2 text-base text-foreground">{pick.hook}</p>
+            <a
+              href={pick.spotifyUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="mt-1 inline-flex items-center justify-center gap-1.5 self-center text-sm font-semibold text-spotify hover:underline sm:self-start"
+            >
+              <Music2 className="size-4" />
+              Abrir en Spotify
+            </a>
           </div>
         </div>
 
