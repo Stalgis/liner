@@ -212,6 +212,15 @@ function remember(userId, entries) {
   pickHistory.set(userId, [...seen, ...entries].slice(-MAX_HISTORY))
 }
 
+// Une dos historiales sin repetir y se queda con los últimos MAX_HISTORY.
+// El del navegador viene del cliente: solo aceptamos strings cortos.
+function mergeHistory(fromServer, fromClient) {
+  const clean = Array.isArray(fromClient)
+    ? fromClient.filter((e) => typeof e === 'string' && e.length <= 200)
+    : []
+  return [...new Set([...fromServer, ...clean])].slice(-MAX_HISTORY)
+}
+
 const historyKey = (album, artist) =>
   `${normalizeTitle(album)} — ${normalizeTitle(artist)}`
 
@@ -222,9 +231,11 @@ export function bearerToken(header) {
 }
 
 // Genera (o devuelve del cache) el descubrimiento del día.
-// input = { userId, topArtists, topTracks, genres, date }
+// input = { userId, topArtists, topTracks, genres, date, history }
+//   history = "ya propuestos" que guardó el navegador (strings "Álbum — Artista")
 // spotifyToken = token del usuario (viene en el header Authorization)
-// return = { status: number, body: object }
+// return = { status: number, body: object }. En 200 y en 422, body.remember
+// trae lo que el navegador tiene que sumar a su historial.
 export async function generateDaily(input, spotifyToken) {
   try {
     const {
@@ -233,6 +244,7 @@ export async function generateDaily(input, spotifyToken) {
       topTracks = [],
       genres = [],
       date,
+      history = [],
     } = input ?? {}
 
     const today =
@@ -255,7 +267,11 @@ export async function generateDaily(input, spotifyToken) {
     // Estable por día: si ya lo generamos hoy, lo devolvemos sin llamar a Claude.
     const cacheKey = `${userId}:${today}`
     if (dailyCache.has(cacheKey)) {
-      return { status: 200, body: { daily: dailyCache.get(cacheKey), cached: true } }
+      const daily = dailyCache.get(cacheKey)
+      return {
+        status: 200,
+        body: { daily, cached: true, remember: [`${daily.album} — ${daily.artist}`] },
+      }
     }
 
     // Sin token no podemos confirmar que el álbum esté en Spotify: cortamos
@@ -277,6 +293,7 @@ export async function generateDaily(input, spotifyToken) {
       today,
       cacheKey,
       spotifyToken,
+      history,
     }).finally(() => inFlight.delete(cacheKey))
     inFlight.set(cacheKey, generation)
     return await generation
@@ -295,11 +312,14 @@ async function createDaily({
   today,
   cacheKey,
   spotifyToken,
+  history,
 }) {
   try {
     const started = Date.now()
     const theme = ERA_THEMES[dayNumber(today) % ERA_THEMES.length]
-    const seen = pickHistory.get(userId) ?? []
+    // "Ya propuestos": lo que recuerda este proceso + lo que guardó el
+    // navegador (sobrevive a reinicios del server y a instancias nuevas).
+    const seen = mergeHistory(pickHistory.get(userId) ?? [], history)
 
     const taste =
       `Artistas favoritos: ${topArtists.join(', ') || '—'}\n` +
@@ -363,7 +383,7 @@ Proponé 4 artistas candidatos para el "descubrimiento del día" de hoy (distint
       // reintentar Claude proponga otros artistas.
       remember(userId, candidates)
       const { status, error } = SPOTIFY_ERRORS.not_found
-      return { status, body: { error } }
+      return { status, body: { error, remember: candidates } }
     }
 
     // --- Paso 3: Claude elige UNO de esa lista y escribe las liner notes. ---
@@ -417,12 +437,13 @@ La idea es que ANTES de darle play entienda de dónde viene la música. Respond�
       spotifyUrl: chosen.spotifyUrl,
     }
     dailyCache.set(cacheKey, daily)
-    remember(userId, [`${daily.album} — ${daily.artist}`])
+    const entry = `${daily.album} — ${daily.artist}`
+    remember(userId, [entry])
     console.log(
       `[daily] elegido: ${daily.album} — ${daily.artist} (${Date.now() - started}ms en total)`,
     )
 
-    return { status: 200, body: { daily, cached: false } }
+    return { status: 200, body: { daily, cached: false, remember: [entry] } }
   } catch (err) {
     console.error('Error en createDaily:', err)
     return { status: 500, body: { error: err.message } }

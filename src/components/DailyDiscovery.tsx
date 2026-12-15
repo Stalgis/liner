@@ -10,7 +10,14 @@ import {
   User,
   type LucideIcon,
 } from 'lucide-react'
-import { fetchTaste, getToken } from '../lib'
+import {
+  addToHistory,
+  fetchTaste,
+  getToken,
+  loadDaily,
+  loadHistory,
+  saveDaily,
+} from '../lib'
 import type { DailyPick } from '../types'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -66,13 +73,25 @@ function DailyDiscovery({ userId }: DailyDiscoveryProps) {
   // Un contador para poder reintentar (cambia → re-corre el efecto).
   const [attempt, setAttempt] = useState(0)
 
-  // Se carga solo al montar (o al reintentar). El backend lo cachea por día.
+  // Se carga solo al montar (o al reintentar). Primero miramos si ya está
+  // guardado en este navegador; si no, lo pide al backend.
   useEffect(() => {
     let cancelled = false
 
     async function load() {
       setLoading(true)
       setError(null)
+      const date = new Date().toISOString().slice(0, 10)
+
+      // Si hoy ya lo generamos en este navegador, lo mostramos sin llamar al
+      // backend: no se paga de nuevo aunque el server se haya reiniciado.
+      const saved = loadDaily(userId, date)
+      if (saved) {
+        setPick(saved)
+        setLoading(false)
+        return
+      }
+
       try {
         const token = getToken()
         if (!token) throw new Error('Tu sesión expiró, volvé a entrar.')
@@ -84,7 +103,6 @@ function DailyDiscovery({ userId }: DailyDiscoveryProps) {
           )
         }
 
-        const date = new Date().toISOString().slice(0, 10)
         const res = await fetch('/api/daily', {
           method: 'POST',
           headers: {
@@ -92,13 +110,25 @@ function DailyDiscovery({ userId }: DailyDiscoveryProps) {
             // El backend usa el token para confirmar que el álbum esté en Spotify.
             Authorization: `Bearer ${token}`,
           },
-          body: JSON.stringify({ userId, date, ...taste }),
+          // history: lo ya propuesto en este navegador, para que el backend
+          // no lo repita aunque haya perdido su memoria.
+          body: JSON.stringify({
+            userId,
+            date,
+            history: loadHistory(userId),
+            ...taste,
+          }),
         })
         if (!res.ok) {
           const data = await res.json().catch(() => ({}))
+          // En un 422 el backend avisa qué artistas no tenían discos, para
+          // que al reintentar no los vuelva a proponer.
+          addToHistory(userId, data.remember)
           throw new Error(data.error ?? `Error ${res.status}`)
         }
         const data = await res.json()
+        saveDaily(userId, date, data.daily)
+        addToHistory(userId, data.remember)
         if (!cancelled) setPick(data.daily)
       } catch (err) {
         // Log visible en la consola del navegador para diagnosticar.
