@@ -14,7 +14,6 @@ import {
   Compass,
   MessageCircle,
 } from 'lucide-react'
-import { login } from '../lib'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { DriftingWall } from './landing/DriftingWall'
@@ -57,7 +56,11 @@ function SoftDivider() {
   )
 }
 
-function Landing() {
+interface LandingProps {
+  onEnter: () => void
+}
+
+function Landing({ onEnter }: LandingProps) {
   const reduce = useReducedMotion()
 
   // Posición del cursor (coords de viewport) para el spotlight global.
@@ -152,13 +155,13 @@ function Landing() {
 
               <div className="mt-10 flex flex-col items-center gap-3 lg:items-start">
                 <MagneticButton>
-                  <Button onClick={login} size="pill" className="text-base">
+                  <Button onClick={onEnter} size="pill" className="text-base">
                     <Music />
-                    Entrar con Spotify
+                    Entrar
                   </Button>
                 </MagneticButton>
                 <p className="text-sm text-muted-foreground">
-                  Solo leemos tus gustos. Nunca publicamos nada en tu cuenta.
+                  Sin contraseñas: te mandamos un link a tu email.
                 </p>
               </div>
             </div>
@@ -211,13 +214,13 @@ function Landing() {
             ¿Listo para tu descubrimiento de hoy?
           </h2>
           <p className="mx-auto mt-3 max-w-md text-subdued">
-            Conectá tu Spotify y empezá a escuchar con contexto.
+            Creá tu cuenta con tu email y empezá a escuchar con contexto.
           </p>
           <div className="mt-8 flex justify-center">
             <MagneticButton>
-              <Button onClick={login} size="pill" className="text-base">
+              <Button onClick={onEnter} size="pill" className="text-base">
                 <Music />
-                Entrar con Spotify
+                Entrar
               </Button>
             </MagneticButton>
           </div>
