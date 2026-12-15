@@ -15,8 +15,15 @@ const anthropic = new Anthropic()
 // instancia sigue caliente, pero no son persistentes. La persistencia real
 // llegará con el historial en base de datos.
 const dailyCache = new Map()
+// Opus 4.8 con effort 'low'. Probamos Opus 5.5 (más barato por token), pero
+// con effort 'low' pensaba mucho más: ~$0,044 y ~21 s por Descubrimiento del
+// día contra ~$0,030 y ~14 s con 4.8. Medido el 2026-12-15.
 const MODEL = 'claude-opus-4-8'
 const pickHistory = new Map()
+// Generaciones en curso (clave: userId:fecha). Si llega un segundo pedido
+// mientras el primero todavía está generando (StrictMode en desarrollo, dos
+// pestañas, doble clic), espera ESA misma respuesta en vez de pagar otra.
+const inFlight = new Map()
 const MAX_HISTORY = 40
 
 // Cada día rota un "tema" de época — todos sesgados al DESCUBRIMIENTO, no al
@@ -172,6 +179,7 @@ async function askClaude(label, { system, content, maxTokens }) {
   const response = await anthropic.messages.create({
     model: MODEL,
     max_tokens: maxTokens,
+    // effort 'low' recorta el "pensamiento": más rápido y más barato.
     thinking: { type: 'adaptive' },
     output_config: { effort: 'low' },
     system,
@@ -256,6 +264,39 @@ export async function generateDaily(input, spotifyToken) {
       return { status: 401, body: { error: SPOTIFY_ERRORS.expired.error } }
     }
 
+    const pending = inFlight.get(cacheKey)
+    if (pending) {
+      console.log(`[daily] ya se está generando ${cacheKey}: esperamos esa`)
+      return await pending
+    }
+    const generation = createDaily({
+      userId,
+      topArtists,
+      topTracks,
+      genres,
+      today,
+      cacheKey,
+      spotifyToken,
+    }).finally(() => inFlight.delete(cacheKey))
+    inFlight.set(cacheKey, generation)
+    return await generation
+  } catch (err) {
+    console.error('Error en generateDaily:', err)
+    return { status: 500, body: { error: err.message } }
+  }
+}
+
+// Arma un Descubrimiento del día nuevo: candidatos → discos reales → liner notes.
+async function createDaily({
+  userId,
+  topArtists,
+  topTracks,
+  genres,
+  today,
+  cacheKey,
+  spotifyToken,
+}) {
+  try {
     const started = Date.now()
     const theme = ERA_THEMES[dayNumber(today) % ERA_THEMES.length]
     const seen = pickHistory.get(userId) ?? []
@@ -383,7 +424,7 @@ La idea es que ANTES de darle play entienda de dónde viene la música. Respond�
 
     return { status: 200, body: { daily, cached: false } }
   } catch (err) {
-    console.error('Error en generateDaily:', err)
+    console.error('Error en createDaily:', err)
     return { status: 500, body: { error: err.message } }
   }
 }
