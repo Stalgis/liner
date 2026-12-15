@@ -53,6 +53,8 @@ export function installFakeNetwork() {
       candidates: [],
       // id del álbum que Claude elige en el paso 2.
       pick: null,
+      // Si es true, Claude rechaza la solicitud (stop_reason "refusal").
+      refuse: false,
       // Cuerpos de los pedidos a /v1/messages, en orden.
       requests: [],
     },
@@ -89,8 +91,10 @@ export function installFakeNetwork() {
         type: 'message',
         role: 'assistant',
         model: body.model,
-        content: [{ type: 'text', text: JSON.stringify(answer) }],
-        stop_reason: 'end_turn',
+        content: network.claude.refuse
+          ? []
+          : [{ type: 'text', text: JSON.stringify(answer) }],
+        stop_reason: network.claude.refuse ? 'refusal' : 'end_turn',
         stop_sequence: null,
         usage: { input_tokens: 100, output_tokens: 50 },
       })

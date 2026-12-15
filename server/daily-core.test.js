@@ -1,7 +1,7 @@
 // Tests del Descubrimiento del día, de punta a punta a través de
 // generateDaily(input, spotifyToken). Claude y Spotify son falsos (ver
 // test-support/fake-network.js): no hay red, ni API keys, ni costo.
-import { test } from 'node:test'
+import { beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   installFakeNetwork,
@@ -19,6 +19,14 @@ const { generateDaily } = await import('./daily-core.js')
 console.log = () => {}
 
 const TOKEN = 'spotify-test-token'
+
+// Cada test arranca con Claude y Spotify funcionando bien; el que quiera una
+// falla la configura él mismo.
+beforeEach(() => {
+  network.claude.refuse = false
+  network.spotify.status = 200
+  network.spotify.unreachable = false
+})
 
 // Pedido base. Cada test usa su propio userId: el cache y el historial del
 // módulo viven en memoria y se comparten entre tests.
@@ -180,4 +188,117 @@ test('si ningún candidato tiene discos, el 422 trae en remember a esos artistas
 
   assert.equal(status, 422)
   assert.deepEqual(body.remember, ['Artista Fantasma', 'Otro Fantasma'])
+})
+
+// --- Errores claros y protecciones de costo (#4) ---
+
+// Cuántas llamadas a Claude hace `run()`.
+async function countClaudeCalls(run) {
+  const before = network.claude.requests.length
+  const result = await run()
+  return { ...result, claudeCalls: network.claude.requests.length - before }
+}
+
+test('dos pedidos simultáneos del mismo usuario y día generan un solo Descubrimiento del día', async () => {
+  useVashti()
+
+  const { claudeCalls, both } = await countClaudeCalls(async () => ({
+    both: await Promise.all([
+      generateDaily(dailyRequest('simultaneous'), TOKEN),
+      generateDaily(dailyRequest('simultaneous'), TOKEN),
+    ]),
+  }))
+
+  assert.equal(claudeCalls, 2, 'una generación = candidatos + Liner notes')
+  assert.equal(both[0].status, 200)
+  assert.deepEqual(both[1].body.daily, both[0].body.daily)
+})
+
+test('si Claude elige un álbum que no está en la lista, es un 502 y no se inventa nada', async () => {
+  useVashti('un-disco-inventado')
+
+  const { status, body } = await generateDaily(dailyRequest('invented-id'), TOKEN)
+
+  assert.equal(status, 502)
+  assert.equal(body.daily, undefined)
+})
+
+test('si la sesión de Spotify venció, es un 401 y no se pagan Liner notes', async () => {
+  useVashti()
+  network.spotify.status = 401
+
+  const { status, body, claudeCalls } = await countClaudeCalls(() =>
+    generateDaily(dailyRequest('spotify-401'), TOKEN),
+  )
+
+  assert.equal(status, 401)
+  assert.equal(body.error, 'Tu sesión expiró, volvé a entrar.')
+  assert.equal(claudeCalls, 1, 'solo la de candidatos')
+})
+
+test('si Spotify no responde (429 o sin red), es un 502 y no se pagan Liner notes', async () => {
+  for (const [userId, breakSpotify] of [
+    ['spotify-429', () => { network.spotify.status = 429 }],
+    ['spotify-down', () => { network.spotify.unreachable = true }],
+  ]) {
+    useVashti()
+    network.spotify.status = 200
+    network.spotify.unreachable = false
+    breakSpotify()
+
+    const { status, body, claudeCalls } = await countClaudeCalls(() =>
+      generateDaily(dailyRequest(userId), TOKEN),
+    )
+
+    assert.equal(status, 502, userId)
+    assert.equal(body.error, 'No pudimos consultar Spotify, probá de nuevo.', userId)
+    assert.equal(claudeCalls, 1, `${userId}: solo la de candidatos`)
+  }
+})
+
+test('si ningún candidato tiene discos en Spotify, es un 422 y no se pagan Liner notes', async () => {
+  network.claude.candidates = ['Artista Fantasma']
+  network.spotify.catalog = {}
+
+  const { status, claudeCalls } = await countClaudeCalls(() =>
+    generateDaily(dailyRequest('no-albums'), TOKEN),
+  )
+
+  assert.equal(status, 422)
+  assert.equal(claudeCalls, 1)
+})
+
+test('sin token de Spotify es un 401 antes de llamar a Claude', async () => {
+  useVashti()
+
+  const { status, claudeCalls } = await countClaudeCalls(() =>
+    generateDaily(dailyRequest('no-token'), null),
+  )
+
+  assert.equal(status, 401)
+  assert.equal(claudeCalls, 0)
+})
+
+test('si Claude rechaza la solicitud, es un 422', async () => {
+  useVashti()
+  network.claude.refuse = true
+
+  const { status, body } = await generateDaily(dailyRequest('refusal'), TOKEN)
+
+  assert.equal(status, 422)
+  assert.equal(body.error, 'Claude rechazó la solicitud.')
+})
+
+test('las dos llamadas a Claude usan Opus 4.8 con effort low', async () => {
+  useVashti()
+
+  const { claudeCalls } = await countClaudeCalls(() =>
+    generateDaily(dailyRequest('model'), TOKEN),
+  )
+
+  assert.equal(claudeCalls, 2)
+  for (const request of network.claude.requests.slice(-2)) {
+    assert.equal(request.model, 'claude-opus-4-8')
+    assert.equal(request.output_config.effort, 'low')
+  }
 })
