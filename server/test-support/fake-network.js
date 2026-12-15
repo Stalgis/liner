@@ -26,6 +26,10 @@ export function spotifyAlbum({
   }
 }
 
+// Token falso de Spotify para un usuario: /v1/me responde ese id. Cualquier
+// otro token es inválido (401), como uno inventado por un atacante.
+export const tokenFor = (userId) => `token:${userId}`
+
 // Liner notes de prueba: lo que Claude devuelve en el paso 2 (sin albumId).
 export const LINER_NOTES = {
   year: '1972',
@@ -55,16 +59,22 @@ export function installFakeNetwork() {
       pick: null,
       // Si es true, Claude rechaza la solicitud (stop_reason "refusal").
       refuse: false,
+      // Si es un número, la API de Anthropic responde con ese error HTTP
+      // (usar códigos que el SDK no reintenta, como 400).
+      httpError: null,
       // Cuerpos de los pedidos a /v1/messages, en orden.
       requests: [],
     },
     spotify: {
       // Álbumes por nombre de artista, tal como se buscan.
       catalog: {},
-      // Código de estado para todas las búsquedas (200 = normal).
+      // Código de estado de las búsquedas de álbumes (200 = normal).
       status: 200,
-      // Si es true, el fetch a Spotify falla como si no hubiera red.
+      // Si es true, las búsquedas fallan como si no hubiera red.
       unreachable: false,
+      // Lo mismo para GET /v1/me (quién es el dueño del token).
+      meStatus: 200,
+      meUnreachable: false,
       // Artistas buscados, en orden.
       searches: [],
     },
@@ -76,6 +86,15 @@ export function installFakeNetwork() {
     if (url.hostname === 'api.anthropic.com') {
       const body = JSON.parse(init.body)
       network.claude.requests.push(body)
+      if (network.claude.httpError) {
+        return json(
+          {
+            type: 'error',
+            error: { type: 'invalid_request_error', message: 'detalle interno de Anthropic' },
+          },
+          network.claude.httpError,
+        )
+      }
       // El paso 1 (candidatos) es el que pide un JSON con "artists". El system
       // puede venir como string o como lista de bloques de texto.
       const system =
@@ -98,6 +117,18 @@ export function installFakeNetwork() {
         stop_sequence: null,
         usage: { input_tokens: 100, output_tokens: 50 },
       })
+    }
+
+    if (url.hostname === 'api.spotify.com' && url.pathname === '/v1/me') {
+      if (network.spotify.meUnreachable) throw new TypeError('fetch failed')
+      if (network.spotify.meStatus !== 200) {
+        return json({ error: { status: network.spotify.meStatus } }, network.spotify.meStatus)
+      }
+      const token = new Headers(init.headers).get('authorization') ?? ''
+      const userId = /^Bearer token:(.+)$/.exec(token)?.[1]
+      return userId
+        ? json({ id: userId })
+        : json({ error: { status: 401, message: 'Invalid access token' } }, 401)
     }
 
     if (url.hostname === 'api.spotify.com') {

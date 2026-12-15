@@ -10,9 +10,17 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: 'Método no permitido' })
   }
 
-  // Vercel parsea el JSON del body automáticamente en req.body.
+  // Vercel parsea el JSON del body al leer req.body, y tira un error si no
+  // es JSON válido: lo convertimos en un 400 sin detalles internos.
+  let input
+  try {
+    input = req.body
+  } catch {
+    return res.status(400).json({ error: 'Pedido inválido.' })
+  }
+
   const { status, body } = await generateDaily(
-    req.body,
+    input,
     bearerToken(req.headers.authorization),
   )
   return res.status(status).json(body)

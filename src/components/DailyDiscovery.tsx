@@ -111,9 +111,9 @@ function DailyDiscovery({ userId }: DailyDiscoveryProps) {
             Authorization: `Bearer ${token}`,
           },
           // history: lo ya propuesto en este navegador, para que el backend
-          // no lo repita aunque haya perdido su memoria.
+          // no lo repita aunque haya perdido su memoria. El usuario no va en
+          // el body: el backend lo saca del token de Spotify.
           body: JSON.stringify({
-            userId,
             date,
             history: loadHistory(userId),
             ...taste,

@@ -10,7 +10,8 @@ import express from 'express'
 import { bearerToken, generateDaily } from './daily-core.js'
 
 const app = express()
-app.use(express.json())
+// Tope de tamaño del body (lo normal es ~2 KB): nadie manda megas al prompt.
+app.use(express.json({ limit: '50kb' }))
 
 app.post('/api/daily', async (req, res) => {
   const { status, body } = await generateDaily(
@@ -20,7 +21,16 @@ app.post('/api/daily', async (req, res) => {
   res.status(status).json(body)
 })
 
+// JSON mal formado o body demasiado grande: respondemos un error en JSON en
+// vez de la página de error de Express (que muestra el stack y rutas locales).
+app.use((err, _req, res, _next) => {
+  res.status(err.status ?? 400).json({ error: 'Pedido inválido.' })
+})
+
+// Solo 127.0.0.1: el server usa tu ANTHROPIC_API_KEY, así que no lo
+// exponemos al resto de la red (Wi-Fi compartida, etc.).
+const HOST = '127.0.0.1'
 const PORT = 3001
-app.listen(PORT, () => {
-  console.log(`✅ API de Liner escuchando en http://localhost:${PORT}`)
+app.listen(PORT, HOST, () => {
+  console.log(`✅ API de Liner escuchando en http://${HOST}:${PORT}`)
 })

@@ -6,6 +6,7 @@ import assert from 'node:assert/strict'
 import {
   installFakeNetwork,
   spotifyAlbum,
+  tokenFor,
   LINER_NOTES,
 } from './test-support/fake-network.js'
 
@@ -18,27 +19,39 @@ const { generateDaily } = await import('./daily-core.js')
 // Los logs del flujo ([daily], [claude]) no aportan nada en los tests.
 console.log = () => {}
 
-const TOKEN = 'spotify-test-token'
+// Fechas relativas a hoy: el backend solo acepta pedidos de hoy ± 1 día.
+const dayFromToday = (offset) =>
+  new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10)
+const TODAY = dayFromToday(0)
+const TOMORROW = dayFromToday(1)
 
 // Cada test arranca con Claude y Spotify funcionando bien; el que quiera una
 // falla la configura él mismo.
 beforeEach(() => {
   network.claude.refuse = false
+  network.claude.httpError = null
   network.spotify.status = 200
   network.spotify.unreachable = false
+  network.spotify.meStatus = 200
+  network.spotify.meUnreachable = false
 })
 
-// Pedido base. Cada test usa su propio userId: el cache y el historial del
-// módulo viven en memoria y se comparten entre tests.
-function dailyRequest(userId, overrides = {}) {
+// Pedido base (lo que manda el navegador; el usuario NO va en el body).
+function dailyRequest(overrides = {}) {
   return {
-    userId,
-    date: '2026-12-15',
+    date: TODAY,
     topArtists: ['Nick Drake'],
     topTracks: ['Pink Moon'],
     genres: ['folk'],
     ...overrides,
   }
+}
+
+// Pide el Descubrimiento del día como `userId` (el usuario sale del token).
+// Cada test usa su propio userId: el cache y el historial del módulo viven en
+// memoria y se comparten entre tests.
+function askDaily(userId, overrides = {}) {
+  return generateDaily(dailyRequest(overrides), tokenFor(userId))
 }
 
 test('el Descubrimiento del día es un Álbum disponible: datos de Spotify, Liner notes de Claude', async () => {
@@ -56,7 +69,7 @@ test('el Descubrimiento del día es un Álbum disponible: datos de Spotify, Line
     ],
   }
 
-  const { status, body } = await generateDaily(dailyRequest('happy-path'), TOKEN)
+  const { status, body } = await askDaily('happy-path')
 
   assert.equal(status, 200)
   assert.equal(body.cached, false)
@@ -107,7 +120,7 @@ const listedIds = () => albumListSentToClaude().map((line) => line.split(' · ')
 test('Claude elige de una lista con una edición por disco, sin singles, compilaciones ni artistas parecidos', async () => {
   useVashti()
 
-  const { status } = await generateDaily(dailyRequest('list-shape'), TOKEN)
+  const { status } = await askDaily('list-shape')
 
   assert.equal(status, 200)
   assert.deepEqual(albumListSentToClaude(), [
@@ -119,10 +132,10 @@ test('Claude elige de una lista con una edición por disco, sin singles, compila
 
 test('el segundo pedido del mismo día sale del cache, sin llamar a Claude', async () => {
   useVashti()
-  const first = await generateDaily(dailyRequest('same-day'), TOKEN)
+  const first = await askDaily('same-day')
   const claudeCallsBefore = network.claude.requests.length
 
-  const second = await generateDaily(dailyRequest('same-day'), TOKEN)
+  const second = await askDaily('same-day')
 
   assert.equal(second.status, 200)
   assert.equal(second.body.cached, true)
@@ -132,10 +145,10 @@ test('el segundo pedido del mismo día sale del cache, sin llamar a Claude', asy
 
 test('al día siguiente, el álbum ya propuesto no vuelve a la lista', async () => {
   useVashti('diamond')
-  await generateDaily(dailyRequest('next-day', { date: '2026-12-15' }), TOKEN)
+  await askDaily('next-day', { date: TODAY })
 
   useVashti('lookaftering')
-  const { body } = await generateDaily(dailyRequest('next-day', { date: '2026-12-16' }), TOKEN)
+  const { body } = await askDaily('next-day', { date: TOMORROW })
 
   assert.deepEqual(listedIds(), ['lookaftering'])
   assert.equal(body.daily.album, 'Lookaftering')
@@ -144,12 +157,9 @@ test('al día siguiente, el álbum ya propuesto no vuelve a la lista', async () 
 test('el historial del navegador excluye un álbum aunque el server no lo recuerde', async () => {
   useVashti('lookaftering')
 
-  const { status } = await generateDaily(
-    dailyRequest('browser-history', {
-      history: ['Just Another Diamond Day — Vashti Bunyan'],
-    }),
-    TOKEN,
-  )
+  const { status } = await askDaily('browser-history', {
+    history: ['Just Another Diamond Day — Vashti Bunyan'],
+  })
 
   assert.equal(status, 200)
   assert.deepEqual(listedIds(), ['lookaftering'])
@@ -162,7 +172,7 @@ test('un historial del navegador mal formado se ignora y el pedido sale bien', a
   ]) {
     useVashti()
 
-    const { status } = await generateDaily(dailyRequest(userId, { history }), TOKEN)
+    const { status } = await askDaily(userId, { history })
 
     assert.equal(status, 200, userId)
     assert.deepEqual(listedIds(), ['diamond', 'lookaftering'], userId)
@@ -172,8 +182,8 @@ test('un historial del navegador mal formado se ignora y el pedido sale bien', a
 test('remember trae el álbum elegido, también cuando sale del cache', async () => {
   useVashti()
 
-  const fresh = await generateDaily(dailyRequest('remember-200'), TOKEN)
-  const cached = await generateDaily(dailyRequest('remember-200'), TOKEN)
+  const fresh = await askDaily('remember-200')
+  const cached = await askDaily('remember-200')
 
   assert.deepEqual(fresh.body.remember, ['Just Another Diamond Day — Vashti Bunyan'])
   assert.equal(cached.body.cached, true)
@@ -184,7 +194,7 @@ test('si ningún candidato tiene discos, el 422 trae en remember a esos artistas
   network.claude.candidates = ['Artista Fantasma', 'Otro Fantasma']
   network.spotify.catalog = {}
 
-  const { status, body } = await generateDaily(dailyRequest('remember-422'), TOKEN)
+  const { status, body } = await askDaily('remember-422')
 
   assert.equal(status, 422)
   assert.deepEqual(body.remember, ['Artista Fantasma', 'Otro Fantasma'])
@@ -204,8 +214,8 @@ test('dos pedidos simultáneos del mismo usuario y día generan un solo Descubri
 
   const { claudeCalls, both } = await countClaudeCalls(async () => ({
     both: await Promise.all([
-      generateDaily(dailyRequest('simultaneous'), TOKEN),
-      generateDaily(dailyRequest('simultaneous'), TOKEN),
+      askDaily('simultaneous'),
+      askDaily('simultaneous'),
     ]),
   }))
 
@@ -217,7 +227,7 @@ test('dos pedidos simultáneos del mismo usuario y día generan un solo Descubri
 test('si Claude elige un álbum que no está en la lista, es un 502 y no se inventa nada', async () => {
   useVashti('un-disco-inventado')
 
-  const { status, body } = await generateDaily(dailyRequest('invented-id'), TOKEN)
+  const { status, body } = await askDaily('invented-id')
 
   assert.equal(status, 502)
   assert.equal(body.daily, undefined)
@@ -228,7 +238,7 @@ test('si la sesión de Spotify venció, es un 401 y no se pagan Liner notes', as
   network.spotify.status = 401
 
   const { status, body, claudeCalls } = await countClaudeCalls(() =>
-    generateDaily(dailyRequest('spotify-401'), TOKEN),
+    askDaily('spotify-401'),
   )
 
   assert.equal(status, 401)
@@ -247,7 +257,7 @@ test('si Spotify no responde (429 o sin red), es un 502 y no se pagan Liner note
     breakSpotify()
 
     const { status, body, claudeCalls } = await countClaudeCalls(() =>
-      generateDaily(dailyRequest(userId), TOKEN),
+      askDaily(userId),
     )
 
     assert.equal(status, 502, userId)
@@ -261,7 +271,7 @@ test('si ningún candidato tiene discos en Spotify, es un 422 y no se pagan Line
   network.spotify.catalog = {}
 
   const { status, body, claudeCalls } = await countClaudeCalls(() =>
-    generateDaily(dailyRequest('no-albums'), TOKEN),
+    askDaily('no-albums'),
   )
 
   assert.equal(status, 422)
@@ -276,7 +286,7 @@ test('sin token de Spotify es un 401 antes de llamar a Claude', async () => {
   useVashti()
 
   const { status, claudeCalls } = await countClaudeCalls(() =>
-    generateDaily(dailyRequest('no-token'), null),
+    generateDaily(dailyRequest(), null),
   )
 
   assert.equal(status, 401)
@@ -287,7 +297,7 @@ test('si Claude rechaza la solicitud, es un 422', async () => {
   useVashti()
   network.claude.refuse = true
 
-  const { status, body } = await generateDaily(dailyRequest('refusal'), TOKEN)
+  const { status, body } = await askDaily('refusal')
 
   assert.equal(status, 422)
   assert.equal(body.error, 'Claude rechazó la solicitud.')
@@ -297,7 +307,7 @@ test('las dos llamadas a Claude usan Opus 4.8 con effort low', async () => {
   useVashti()
 
   const { claudeCalls } = await countClaudeCalls(() =>
-    generateDaily(dailyRequest('model'), TOKEN),
+    askDaily('model'),
   )
 
   assert.equal(claudeCalls, 2)
@@ -305,4 +315,114 @@ test('las dos llamadas a Claude usan Opus 4.8 con effort low', async () => {
     assert.equal(request.model, 'claude-opus-4-8')
     assert.equal(request.output_config.effort, 'low')
   }
+})
+
+// --- Seguridad: nadie gasta créditos ni toca el Descubrimiento del día ajeno ---
+
+test('un token inventado es un 401 sin llamar a Claude', async () => {
+  useVashti()
+
+  const { status, claudeCalls } = await countClaudeCalls(() =>
+    generateDaily(dailyRequest(), 'x'),
+  )
+
+  assert.equal(status, 401)
+  assert.equal(claudeCalls, 0)
+})
+
+test('si no se puede confirmar el token con Spotify (429 o sin red), es un 502 sin llamar a Claude', async () => {
+  for (const [userId, breakMe] of [
+    ['me-429', () => { network.spotify.meStatus = 429 }],
+    ['me-down', () => { network.spotify.meUnreachable = true }],
+  ]) {
+    useVashti()
+    network.spotify.meStatus = 200
+    network.spotify.meUnreachable = false
+    breakMe()
+
+    const { status, claudeCalls } = await countClaudeCalls(() => askDaily(userId))
+
+    assert.equal(status, 502, userId)
+    assert.equal(claudeCalls, 0, userId)
+  }
+})
+
+test('el userId del body se ignora: no se puede leer ni escribir el Descubrimiento del día de otra persona', async () => {
+  useVashti('diamond')
+  // El atacante, con su propio token, se hace pasar por la víctima.
+  const attack = await askDaily('attacker', { userId: 'victim' })
+  assert.equal(attack.status, 200)
+
+  // Sin token, pedir "como la víctima" no devuelve nada del cache.
+  const peek = await generateDaily(dailyRequest({ userId: 'victim' }), null)
+  assert.equal(peek.status, 401)
+  assert.equal(peek.body.daily, undefined)
+
+  // La víctima no recibe lo que generó el atacante: se le genera el suyo.
+  // (Manda su propio id en el body, como hacía la versión anterior del
+  // frontend: si el server confiara en el body, acá vería lo del atacante.)
+  useVashti('lookaftering')
+  const { body, claudeCalls } = await countClaudeCalls(() =>
+    askDaily('victim', { userId: 'victim' }),
+  )
+  assert.equal(body.cached, false)
+  assert.equal(body.daily.album, 'Lookaftering')
+  assert.equal(claudeCalls, 2)
+})
+
+test('una fecha mal formada o lejana de hoy es un 400 sin llamar a Claude', async () => {
+  for (const date of ['ayer', '2026-13-45', dayFromToday(3), dayFromToday(-3), 20261215]) {
+    useVashti()
+
+    const { status, claudeCalls } = await countClaudeCalls(() =>
+      askDaily(`bad-date-${date}`, { date }),
+    )
+
+    assert.equal(status, 400, String(date))
+    assert.equal(claudeCalls, 0, String(date))
+  }
+})
+
+test('los gustos que manda el navegador llegan a Claude acotados: 20 por lista, 200 caracteres cada uno', async () => {
+  useVashti()
+  const huge = Array.from({ length: 1000 }, (_, i) => `${i}`.padEnd(10_000, 'x'))
+
+  const { status } = await askDaily('huge-input', {
+    topArtists: huge,
+    topTracks: huge,
+    genres: huge,
+  })
+
+  assert.equal(status, 200)
+  const prompt = network.claude.requests.at(-2).messages[0].content
+  for (const label of ['Artistas favoritos', 'Canciones favoritas', 'Géneros que escucha']) {
+    const line = prompt.split('\n').find((l) => l.startsWith(label))
+    const items = line.slice(label.length + 2).split(', ')
+    assert.equal(items.length, 20, label)
+    assert.ok(items.every((item) => item.length <= 200), label)
+  }
+})
+
+test('datos con tipos raros no rompen el server: se descartan', async () => {
+  useVashti()
+
+  const { status } = await askDaily('weird-types', {
+    topArtists: 'abc',
+    topTracks: ['Pink Moon', 42, null, { x: 1 }],
+    genres: null,
+  })
+
+  assert.equal(status, 200)
+})
+
+test('un error interno no le muestra detalles al usuario', async (t) => {
+  useVashti()
+  network.claude.httpError = 400
+  // El detalle va al log del server (console.error); acá no lo mostramos.
+  t.mock.method(console, 'error', () => {})
+
+  const { status, body } = await askDaily('internal-error')
+
+  assert.equal(status, 500)
+  assert.equal(body.error, 'Algo salió mal armando tu descubrimiento. Probá de nuevo.')
 })

@@ -20,8 +20,10 @@ export default defineConfig({
     strictPort: true,
     // Las llamadas del front a /api se reenvían al backend Express (3001).
     // Así no hay problemas de CORS: para el navegador es el mismo origen.
+    // 127.0.0.1 y no localhost: el backend escucha solo en 127.0.0.1, y en
+    // macOS "localhost" puede resolver a la dirección IPv6 (::1).
     proxy: {
-      '/api': 'http://localhost:3001',
+      '/api': 'http://127.0.0.1:3001',
     },
   },
 })

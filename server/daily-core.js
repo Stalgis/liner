@@ -230,29 +230,77 @@ export function bearerToken(header) {
   return match ? match[1] : null
 }
 
+// --- Límites a lo que manda el navegador ---------------------------------
+// Todo lo del body lo controla el cliente (o un atacante): lo acotamos antes
+// de que llegue al prompt de Claude, que es lo que cuesta plata.
+const MAX_TASTE_ITEMS = 20
+const MAX_TEXT_LENGTH = 200
+
+const INTERNAL_ERROR = 'Algo salió mal armando tu descubrimiento. Probá de nuevo.'
+
+// Lista de textos cortos: descarta lo que no sea string, recorta y limita.
+function cleanList(value, maxItems) {
+  if (!Array.isArray(value)) return []
+  return value
+    .filter((item) => typeof item === 'string')
+    .map((item) => item.trim().slice(0, MAX_TEXT_LENGTH))
+    .filter((item) => item.length > 0)
+    .slice(0, maxItems)
+}
+
+// ¿Es una fecha YYYY-MM-DD a no más de un día de hoy (UTC)? El margen cubre
+// las zonas horarias; sin límite, cada fecha inventada saltearía el cache.
+function isNearToday(date) {
+  if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return false
+  const day = Date.parse(`${date}T00:00:00Z`)
+  if (Number.isNaN(day)) return false
+  const today = Date.parse(`${new Date().toISOString().slice(0, 10)}T00:00:00Z`)
+  return Math.abs(day - today) <= 86_400_000
+}
+
+// Confirma el token con Spotify y devuelve el id de esa cuenta.
+//   { ok: true, userId } | { ok: false, reason: 'expired' | 'spotify_error' }
+async function fetchSpotifyUserId(token) {
+  let res
+  try {
+    res = await fetch('https://api.spotify.com/v1/me', {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+  } catch (err) {
+    console.error('[fetchSpotifyUserId] sin respuesta de Spotify:', err.message)
+    return { ok: false, reason: 'spotify_error' }
+  }
+  if (res.status === 401) return { ok: false, reason: 'expired' }
+  if (!res.ok) {
+    console.error(`[fetchSpotifyUserId] Spotify respondió ${res.status}`)
+    return { ok: false, reason: 'spotify_error' }
+  }
+  const { id } = await res.json()
+  return typeof id === 'string' && id
+    ? { ok: true, userId: id }
+    : { ok: false, reason: 'spotify_error' }
+}
+
 // Genera (o devuelve del cache) el descubrimiento del día.
-// input = { userId, topArtists, topTracks, genres, date, history }
+// input = { topArtists, topTracks, genres, date, history } (un userId en el
+//   body se ignora: el usuario sale del token de Spotify)
 //   history = "ya propuestos" que guardó el navegador (strings "Álbum — Artista")
 // spotifyToken = token del usuario (viene en el header Authorization)
 // return = { status: number, body: object }. En 200 y en 422, body.remember
 // trae lo que el navegador tiene que sumar a su historial.
 export async function generateDaily(input, spotifyToken) {
   try {
-    const {
-      userId = 'anon',
-      topArtists = [],
-      topTracks = [],
-      genres = [],
-      date,
-      history = [],
-    } = input ?? {}
+    // 1) Validaciones gratis: nada de lo que manda el navegador llega a
+    //    Claude sin pasar por acá (tipos, cantidades y largos acotados).
+    const topArtists = cleanList(input?.topArtists, MAX_TASTE_ITEMS)
+    const topTracks = cleanList(input?.topTracks, MAX_TASTE_ITEMS)
+    const genres = cleanList(input?.genres, MAX_TASTE_ITEMS)
+    const history = cleanList(input?.history, MAX_HISTORY)
 
-    const today =
-      typeof date === 'string' ? date : new Date().toISOString().slice(0, 10)
-
-    console.log(
-      `[daily] user=${userId} artists=${topArtists.length} tracks=${topTracks.length} genres=${genres.length}`,
-    )
+    const today = input?.date ?? new Date().toISOString().slice(0, 10)
+    if (!isNearToday(today)) {
+      return { status: 400, body: { error: 'La fecha del pedido no es válida.' } }
+    }
 
     if (topArtists.length === 0 && topTracks.length === 0) {
       return {
@@ -264,7 +312,25 @@ export async function generateDaily(input, spotifyToken) {
       }
     }
 
-    // Estable por día: si ya lo generamos hoy, lo devolvemos sin llamar a Claude.
+    // 2) El token tiene que ser de una cuenta real de Spotify, y de ahí sale
+    //    el userId: NUNCA del body. Esto va antes del cache y de cualquier
+    //    llamada a Claude, así nadie puede gastar créditos con un token falso
+    //    ni leer o escribir el Descubrimiento del día de otra persona.
+    if (!spotifyToken) {
+      return { status: 401, body: { error: SPOTIFY_ERRORS.expired.error } }
+    }
+    const me = await fetchSpotifyUserId(spotifyToken)
+    if (!me.ok) {
+      const { status, error } = SPOTIFY_ERRORS[me.reason]
+      return { status, body: { error } }
+    }
+    const userId = me.userId
+
+    console.log(
+      `[daily] user=${userId} artists=${topArtists.length} tracks=${topTracks.length} genres=${genres.length}`,
+    )
+
+    // 3) Estable por día: si ya lo generamos hoy, lo devolvemos sin llamar a Claude.
     const cacheKey = `${userId}:${today}`
     if (dailyCache.has(cacheKey)) {
       const daily = dailyCache.get(cacheKey)
@@ -272,12 +338,6 @@ export async function generateDaily(input, spotifyToken) {
         status: 200,
         body: { daily, cached: true, remember: [`${daily.album} — ${daily.artist}`] },
       }
-    }
-
-    // Sin token no podemos confirmar que el álbum esté en Spotify: cortamos
-    // antes de gastar una llamada a Claude.
-    if (!spotifyToken) {
-      return { status: 401, body: { error: SPOTIFY_ERRORS.expired.error } }
     }
 
     const pending = inFlight.get(cacheKey)
@@ -298,8 +358,10 @@ export async function generateDaily(input, spotifyToken) {
     inFlight.set(cacheKey, generation)
     return await generation
   } catch (err) {
+    // El detalle queda en el log del server; al usuario no le mostramos
+    // mensajes internos (de JavaScript o del SDK de Anthropic).
     console.error('Error en generateDaily:', err)
-    return { status: 500, body: { error: err.message } }
+    return { status: 500, body: { error: INTERNAL_ERROR } }
   }
 }
 
@@ -446,6 +508,6 @@ La idea es que ANTES de darle play entienda de dónde viene la música. Respond�
     return { status: 200, body: { daily, cached: false, remember: [entry] } }
   } catch (err) {
     console.error('Error en createDaily:', err)
-    return { status: 500, body: { error: err.message } }
+    return { status: 500, body: { error: INTERNAL_ERROR } }
   }
 }
