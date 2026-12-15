@@ -50,6 +50,7 @@ Abrí [http://127.0.0.1:5173](http://127.0.0.1:5173) — usá `127.0.0.1`, **no*
 | `npm run build`   | Type-check and build                         |
 | `npm run preview` | Preview production build                     |
 | `npm run lint`    | Run Oxlint                                   |
+| `npm test`        | Tests del Descubrimiento del día (sin red)   |
 
 ## Project structure
 

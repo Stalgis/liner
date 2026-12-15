@@ -9,7 +9,8 @@
     "start": "concurrently -n web,api -c green,cyan \"npm run dev\" \"npm run server\"",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node --test"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.106.0",
