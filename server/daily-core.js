@@ -5,6 +5,7 @@
 // { status, body } para que cada envoltorio lo mande como corresponda.
 
 import Anthropic from '@anthropic-ai/sdk'
+import { startGeneration } from './generation-limits.js'
 
 // El SDK toma la API key de process.env.ANTHROPIC_API_KEY automáticamente.
 const anthropic = new Anthropic()
@@ -345,16 +346,21 @@ export async function generateDaily(input, spotifyToken) {
       console.log(`[daily] ya se está generando ${cacheKey}: esperamos esa`)
       return await pending
     }
-    const generation = createDaily({
-      userId,
-      topArtists,
-      topTracks,
-      genres,
-      today,
-      cacheKey,
-      spotifyToken,
-      history,
-    }).finally(() => inFlight.delete(cacheKey))
+    // 4) Una Generación nueva: primero el límite diario, después Claude.
+    //    Se registra como "en curso" ANTES de consultar el límite, así un
+    //    pedido simultáneo espera esta misma y no cuenta una segunda.
+    const generation = limitedGeneration(userId, () =>
+      createDaily({
+        userId,
+        topArtists,
+        topTracks,
+        genres,
+        today,
+        cacheKey,
+        spotifyToken,
+        history,
+      }),
+    ).finally(() => inFlight.delete(cacheKey))
     inFlight.set(cacheKey, generation)
     return await generation
   } catch (err) {
@@ -363,6 +369,35 @@ export async function generateDaily(input, spotifyToken) {
     console.error('Error en generateDaily:', err)
     return { status: 500, body: { error: INTERNAL_ERROR } }
   }
+}
+
+// Mensajes cuando no se puede empezar una Generación (ver generation-limits.js).
+const LIMIT_ERRORS = {
+  user_limit: {
+    status: 429,
+    error: 'Por hoy ya generaste varios descubrimientos. Volvé mañana.',
+  },
+  global_limit: {
+    status: 429,
+    error: 'Liner está con mucha demanda hoy. Probá de nuevo mañana.',
+  },
+  unavailable: {
+    status: 503,
+    error: 'No pudimos generar tu descubrimiento ahora. Probá en un rato.',
+  },
+}
+
+// Corre `create` solo si el límite diario lo permite, y anota cómo terminó.
+async function limitedGeneration(userId, create) {
+  const slot = await startGeneration(userId)
+  if (!slot.ok) {
+    console.log(`[daily] sin Generación para ${userId}: ${slot.reason}`)
+    const { status, error } = LIMIT_ERRORS[slot.reason]
+    return { status, body: { error } }
+  }
+  const result = await create()
+  await slot.finish(result.status === 200 ? 'ok' : 'error')
+  return result
 }
 
 // Arma un Descubrimiento del día nuevo: candidatos → discos reales → liner notes.

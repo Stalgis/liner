@@ -7,12 +7,16 @@ import {
   installFakeNetwork,
   spotifyAlbum,
   tokenFor,
+  FAKE_SUPABASE_URL,
   LINER_NOTES,
 } from './test-support/fake-network.js'
 
 // Antes de importar daily-core.js: el SDK de Anthropic toma `fetch` y la API
 // key al crear el cliente, y daily-core.js lo crea al importarse.
 process.env.ANTHROPIC_API_KEY = 'test-key'
+// Los límites diarios se cuentan en la Supabase falsa (como en producción).
+process.env.SUPABASE_URL = FAKE_SUPABASE_URL
+process.env.SUPABASE_SECRET_KEY = 'sb_secret_test'
 const network = installFakeNetwork()
 const { generateDaily } = await import('./daily-core.js')
 
@@ -34,6 +38,10 @@ beforeEach(() => {
   network.spotify.unreachable = false
   network.spotify.meStatus = 200
   network.spotify.meUnreachable = false
+  // Cada test arranca con el contador de Generaciones del día en cero.
+  network.supabase.rows = []
+  network.supabase.rpcCalls = []
+  network.supabase.unreachable = false
 })
 
 // Pedido base (lo que manda el navegador; el usuario NO va en el body).
@@ -425,4 +433,102 @@ test('un error interno no le muestra detalles al usuario', async (t) => {
 
   assert.equal(status, 500)
   assert.equal(body.error, 'Algo salió mal armando tu descubrimiento. Probá de nuevo.')
+})
+
+// --- Límites diarios de Generaciones ---
+
+// Una Generación que termina en error (ningún candidato con discos): no
+// queda en el cache, así que cada pedido es una Generación nueva.
+function useNoAlbums() {
+  network.claude.candidates = ['Artista Fantasma']
+  network.spotify.catalog = {}
+}
+
+test('un usuario tiene 5 Generaciones por día: la 6.ª es un 429 sin llamar a Claude', async () => {
+  useNoAlbums()
+  for (let i = 1; i <= 5; i++) {
+    const { status } = await askDaily('five-per-day')
+    assert.equal(status, 422, `Generación ${i}`)
+  }
+
+  const { status, body, claudeCalls } = await countClaudeCalls(() => askDaily('five-per-day'))
+
+  assert.equal(status, 429)
+  assert.equal(body.error, 'Por hoy ya generaste varios descubrimientos. Volvé mañana.')
+  assert.equal(claudeCalls, 0)
+})
+
+test('el tope de un usuario no afecta a los demás', async () => {
+  useNoAlbums()
+  for (let i = 0; i < 5; i++) await askDaily('heavy-user')
+
+  useVashti()
+  const { status } = await askDaily('other-user')
+
+  assert.equal(status, 200)
+})
+
+test('con 100 Generaciones en el día de todo Liner, nadie más genera', async () => {
+  network.supabase.rows = Array.from({ length: 100 }, (_, i) => ({
+    id: i + 1,
+    usuario: `someone-${i}`,
+    resultado: 'ok',
+  }))
+  useVashti()
+
+  const { status, body, claudeCalls } = await countClaudeCalls(() => askDaily('late-user'))
+
+  assert.equal(status, 429)
+  assert.equal(body.error, 'Liner está con mucha demanda hoy. Probá de nuevo mañana.')
+  assert.equal(claudeCalls, 0)
+})
+
+test('mostrar el Descubrimiento del día ya armado no es una Generación', async () => {
+  useVashti()
+
+  await askDaily('cached-user')
+  await askDaily('cached-user')
+  await askDaily('cached-user')
+
+  assert.equal(network.supabase.rows.length, 1)
+})
+
+test('dos pedidos simultáneos cuentan una sola Generación', async () => {
+  useVashti()
+
+  await Promise.all([askDaily('simultaneous-count'), askDaily('simultaneous-count')])
+
+  assert.equal(network.supabase.rows.length, 1)
+})
+
+test('cada Generación queda anotada con cómo terminó y a nombre del usuario del token', async () => {
+  useVashti()
+  await askDaily('outcome-user', { userId: 'otra-persona' })
+  useNoAlbums()
+  await askDaily('outcome-user-2')
+
+  assert.deepEqual(
+    network.supabase.rows.map(({ usuario, resultado }) => ({ usuario, resultado })),
+    [
+      { usuario: 'outcome-user', resultado: 'ok' },
+      { usuario: 'outcome-user-2', resultado: 'error' },
+    ],
+  )
+  assert.deepEqual(network.supabase.rpcCalls[0], {
+    p_usuario: 'outcome-user',
+    p_tope_usuario: 5,
+    p_tope_global: 100,
+  })
+})
+
+test('si Supabase no responde, es un 503 sin llamar a Claude', async (t) => {
+  useVashti()
+  network.supabase.unreachable = true
+  t.mock.method(console, 'error', () => {})
+
+  const { status, body, claudeCalls } = await countClaudeCalls(() => askDaily('supabase-down'))
+
+  assert.equal(status, 503)
+  assert.equal(body.error, 'No pudimos generar tu descubrimiento ahora. Probá en un rato.')
+  assert.equal(claudeCalls, 0)
 })

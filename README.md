@@ -21,17 +21,27 @@ En [developer.spotify.com/dashboard](https://developer.spotify.com/dashboard) �
 
 ### 2. API key de Anthropic
 
-Generá una en [console.anthropic.com](https://console.anthropic.com/settings/keys) (necesita saldo/crédito).
+Generá una en [console.anthropic.com](https://console.anthropic.com/settings/keys) (necesita saldo/crédito). Poné también un **límite de gasto mensual** en la consola: es la red de seguridad si algo falla.
 
-### 3. Variables de entorno
+### 3. Supabase (límites diarios)
+
+Liner limita las **Generaciones** (cada Descubrimiento del día nuevo armado con Claude) a **5 por usuario y 100 en total por día** (UTC), para que nadie pueda gastar tus créditos de Anthropic sin control. Los contadores viven en Supabase.
+
+1. Creá un proyecto en [supabase.com](https://supabase.com/dashboard).
+2. Aplicá las migraciones de `supabase/migrations/`: pegá cada archivo en el **SQL Editor** del proyecto, en orden (o usá `supabase db push` con la CLI).
+3. En **Project Settings → API Keys**, copiá la URL del proyecto y la clave **secreta**.
+
+En local podés saltear este paso: sin Supabase, los límites se cuentan en memoria. En Vercel es obligatorio: sin Supabase, la app no genera nada.
+
+### 4. Variables de entorno
 
 ```bash
 cp .env.example .env
 ```
 
-Completá `.env` con tu `VITE_SPOTIFY_CLIENT_ID` y tu `ANTHROPIC_API_KEY`. El `.env` no se versiona (está en `.gitignore`).
+Completá `.env` con tu `VITE_SPOTIFY_CLIENT_ID`, tu `ANTHROPIC_API_KEY` y, si configuraste Supabase, `SUPABASE_URL` y `SUPABASE_SECRET_KEY`. El `.env` no se versiona (está en `.gitignore`). En Vercel, cargá las mismas variables (salvo las que quieras dejar solo en local) en **Settings → Environment Variables**.
 
-### 4. Instalar y correr
+### 5. Instalar y correr
 
 ```bash
 npm install

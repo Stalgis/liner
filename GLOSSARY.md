@@ -15,3 +15,7 @@ _Avoid_: Descripción, reseña
 **Álbum disponible**:
 Un álbum que existe en el catálogo de Spotify con el mismo artista y el mismo título que propuso Liner. Que esté disponible no garantiza que las **Liner notes** sean correctas.
 _Avoid_: Álbum verificado, álbum validado
+
+**Generación**:
+Cada vez que Liner arma un **Descubrimiento del día** nuevo con Claude, termine bien o mal. Mostrar uno que ya estaba armado no es una Generación. Las Generaciones son lo que cuesta plata y lo que cuentan los límites diarios: por usuario y para todo Liner.
+_Avoid_: Pedido, request, intento

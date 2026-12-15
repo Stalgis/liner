@@ -26,6 +26,9 @@ export function spotifyAlbum({
   }
 }
 
+// URL de la Supabase falsa: los tests la ponen en SUPABASE_URL.
+export const FAKE_SUPABASE_URL = 'https://liner.supabase.test'
+
 // Token falso de Spotify para un usuario: /v1/me responde ese id. Cualquier
 // otro token es inválido (401), como uno inventado por un atacante.
 export const tokenFor = (userId) => `token:${userId}`
@@ -77,6 +80,15 @@ export function installFakeNetwork() {
       meUnreachable: false,
       // Artistas buscados, en orden.
       searches: [],
+    },
+    supabase: {
+      // La tabla `generaciones`: { id, usuario, resultado }. Todas cuentan
+      // como "de hoy" (el corte por día UTC lo prueba la migración en SQL).
+      rows: [],
+      // Si es true, Supabase no responde.
+      unreachable: false,
+      // Parámetros de cada llamada a empezar_generacion, en orden.
+      rpcCalls: [],
     },
   }
 
@@ -139,6 +151,35 @@ export function installFakeNetwork() {
         return json({ error: { status: network.spotify.status } }, network.spotify.status)
       }
       return json({ albums: { items: network.spotify.catalog[artist] ?? [] } })
+    }
+
+    if (url.origin === FAKE_SUPABASE_URL) {
+      if (network.supabase.unreachable) throw new TypeError('fetch failed')
+      const { rows } = network.supabase
+
+      // Misma lógica que la función SQL empezar_generacion (ver la migración).
+      if (url.pathname === '/rest/v1/rpc/empezar_generacion') {
+        const params = JSON.parse(init.body)
+        network.supabase.rpcCalls.push(params)
+        if (rows.length >= params.p_tope_global) {
+          return json({ permitida: false, motivo: 'global' })
+        }
+        const fromUser = rows.filter((r) => r.usuario === params.p_usuario)
+        if (fromUser.length >= params.p_tope_usuario) {
+          return json({ permitida: false, motivo: 'usuario' })
+        }
+        const row = { id: rows.length + 1, usuario: params.p_usuario, resultado: 'en_curso' }
+        rows.push(row)
+        return json({ permitida: true, id: row.id })
+      }
+
+      // UPDATE generaciones SET resultado = … WHERE id = …
+      if (url.pathname === '/rest/v1/generaciones' && init.method === 'PATCH') {
+        const id = Number(url.searchParams.get('id')?.replace('eq.', ''))
+        const row = rows.find((r) => r.id === id)
+        if (row) Object.assign(row, JSON.parse(init.body))
+        return new Response(null, { status: 204 })
+      }
     }
 
     throw new Error(`Pedido inesperado en un test: ${url}`)
