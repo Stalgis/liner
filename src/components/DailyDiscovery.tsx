@@ -16,6 +16,7 @@ import {
   getToken,
   loadDaily,
   loadHistory,
+  localDate,
   saveDaily,
 } from '../lib'
 import type { DailyPick } from '../types'
@@ -81,7 +82,7 @@ function DailyDiscovery({ userId }: DailyDiscoveryProps) {
     async function load() {
       setLoading(true)
       setError(null)
-      const date = new Date().toISOString().slice(0, 10)
+      const date = localDate()
 
       // Si hoy ya lo generamos en este navegador, lo mostramos sin llamar al
       // backend: no se paga de nuevo aunque el server se haya reiniciado.
