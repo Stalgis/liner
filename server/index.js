@@ -3,9 +3,8 @@
 // Ambos comparten la lógica de server/daily-core.js — el ÚNICO lugar con la
 // llamada a Claude, donde vive la ANTHROPIC_API_KEY.
 
-import dotenv from 'dotenv'
-// Cargamos primero .env.local (gitignored) y luego .env.
-dotenv.config({ path: ['.env.local', '.env'] })
+// Primero que todo: carga el .env antes de que se evalúe daily-core.js.
+import './env.js'
 
 import express from 'express'
 import { bearerToken, generateDaily } from './daily-core.js'
