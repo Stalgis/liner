@@ -15,6 +15,7 @@ const anthropic = new Anthropic()
 // instancia sigue caliente, pero no son persistentes. La persistencia real
 // llegará con el historial en base de datos.
 const dailyCache = new Map()
+const MODEL = 'claude-opus-4-8'
 const pickHistory = new Map()
 const MAX_HISTORY = 40
 
@@ -72,16 +73,33 @@ function sameArtist(spotifyArtists, wanted) {
   )
 }
 
-// Busca el álbum en Spotify con el token del usuario.
+// ¿Spotify le agregó un sufijo de edición al título? ("Pink Moon (Remastered)")
+function hasEditionSuffix(title) {
+  const plain = basic(title)
+    .replace(/&/g, ' and ')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+  return normalizeTitle(title) !== plain
+}
+
+// De varias ediciones del mismo disco (original, remaster, deluxe) elige una:
+// primero la de título sin sufijos y, entre esas, la más vieja. Lo más
+// probable es que sea la edición original de la que hablan las liner notes.
+function pickEdition(editions) {
+  return [...editions].sort((a, b) => {
+    const bySuffix = hasEditionSuffix(a.name) - hasEditionSuffix(b.name)
+    if (bySuffix !== 0) return bySuffix
+    return (a.release_date ?? '').localeCompare(b.release_date ?? '')
+  })[0]
+}
+
+// Trae de Spotify los álbumes reales de un artista, una edición por disco.
 // Devuelve uno de:
-//   { ok: true, coverUrl, spotifyUrl }
-//   { ok: false, reason: 'not_found' | 'expired' | 'spotify_error' }
-async function findOnSpotify({ album, artist }, token) {
+//   { ok: true, albums: [{ id, album, artist, releaseDate, coverUrl, spotifyUrl }] }
+//   { ok: false, reason: 'expired' | 'spotify_error' }
+async function fetchArtistAlbums(artist, token) {
   // Sacamos comillas para no romper la sintaxis de los filtros de búsqueda.
-  const clean = (s) => s.replace(/"/g, '')
-  const q = encodeURIComponent(
-    `album:"${clean(album)}" artist:"${clean(artist)}"`,
-  )
+  const q = encodeURIComponent(`artist:"${artist.replace(/"/g, '')}"`)
 
   let res
   try {
@@ -90,44 +108,80 @@ async function findOnSpotify({ album, artist }, token) {
       { headers: { Authorization: `Bearer ${token}` } },
     )
   } catch (err) {
-    console.error('[findOnSpotify] sin respuesta de Spotify:', err.message)
+    console.error('[fetchArtistAlbums] sin respuesta de Spotify:', err.message)
     return { ok: false, reason: 'spotify_error' }
   }
 
   if (res.status === 401) return { ok: false, reason: 'expired' }
   if (!res.ok) {
-    console.error(`[findOnSpotify] Spotify respondió ${res.status}`)
+    console.error(`[fetchArtistAlbums] Spotify respondió ${res.status}`)
     return { ok: false, reason: 'spotify_error' }
   }
 
   const data = await res.json()
-  const wantedTitle = normalizeTitle(album)
-  const candidates = (data.albums?.items ?? []).filter(
+  const items = (data.albums?.items ?? []).filter(
     (item) =>
       item?.external_urls?.spotify &&
       item.images?.length > 0 &&
-      normalizeTitle(item.name) === wantedTitle &&
+      // Solo discos: los singles no son un "álbum del día" y las
+      // compilaciones suelen ser los "grandes éxitos" que el prompt evita.
+      item.album_type === 'album' &&
       sameArtist(item.artists ?? [], artist),
   )
-  if (candidates.length === 0) return { ok: false, reason: 'not_found' }
 
-  // Si hay varias ediciones (original, remaster, deluxe), preferimos la de
-  // título exacto sin sufijos y, entre esas, la más vieja: lo más probable es
-  // que sea la edición original de la que hablan las liner notes.
-  const exact = basic(album)
-  candidates.sort((a, b) => {
-    const aExact = basic(a.name) === exact ? 0 : 1
-    const bExact = basic(b.name) === exact ? 0 : 1
-    if (aExact !== bExact) return aExact - bExact
-    return (a.release_date ?? '').localeCompare(b.release_date ?? '')
-  })
-  const best = candidates[0]
-
-  return {
-    ok: true,
-    coverUrl: best.images[0].url,
-    spotifyUrl: best.external_urls.spotify,
+  // Agrupamos las ediciones del mismo disco y nos quedamos con una.
+  const byTitle = new Map()
+  for (const item of items) {
+    const key = normalizeTitle(item.name)
+    byTitle.set(key, [...(byTitle.get(key) ?? []), item])
   }
+
+  const albums = [...byTitle.values()].map((editions) => {
+    const best = pickEdition(editions)
+    return {
+      id: best.id,
+      album: best.name,
+      artist: best.artists.map((a) => a.name).join(', '),
+      releaseDate: best.release_date ?? '',
+      coverUrl: best.images[0].url,
+      spotifyUrl: best.external_urls.spotify,
+    }
+  })
+  return { ok: true, albums }
+}
+
+// Saca el primer objeto JSON del texto de una respuesta de Claude.
+// Devuelve el objeto, o null si no hay JSON válido.
+function parseJson(response) {
+  const text = response.content
+    .filter((block) => block.type === 'text')
+    .map((block) => block.text)
+    .join('\n')
+  const match = text.match(/\{[\s\S]*\}/)
+  if (!match) return null
+  try {
+    return JSON.parse(match[0])
+  } catch {
+    return null
+  }
+}
+
+// Llama a Claude y loguea tokens y tiempo (para comparar costos entre modelos).
+async function askClaude(label, { system, content, maxTokens }) {
+  const started = Date.now()
+  const response = await anthropic.messages.create({
+    model: MODEL,
+    max_tokens: maxTokens,
+    thinking: { type: 'adaptive' },
+    output_config: { effort: 'low' },
+    system,
+    messages: [{ role: 'user', content }],
+  })
+  const { input_tokens, output_tokens } = response.usage
+  console.log(
+    `[claude] ${label}: model=${response.model} in=${input_tokens} out=${output_tokens} ${Date.now() - started}ms`,
+  )
+  return response
 }
 
 const SPOTIFY_ERRORS = {
@@ -143,13 +197,15 @@ const SPOTIFY_ERRORS = {
   },
 }
 
-// Guardamos lo propuesto para no repetirlo en los próximos días.
-function rememberPick(userId, seen, daily) {
-  const updated = [...seen, `${daily.album} — ${daily.artist}`].slice(
-    -MAX_HISTORY,
-  )
-  pickHistory.set(userId, updated)
+// Guardamos lo propuesto para no repetirlo en los próximos días. Cada entrada
+// es "Álbum — Artista", o solo el artista si no tenía discos en Spotify.
+function remember(userId, entries) {
+  const seen = pickHistory.get(userId) ?? []
+  pickHistory.set(userId, [...seen, ...entries].slice(-MAX_HISTORY))
 }
+
+const historyKey = (album, artist) =>
+  `${normalizeTitle(album)} — ${normalizeTitle(artist)}`
 
 // El frontend manda el token de Spotify como "Authorization: Bearer <token>".
 export function bearerToken(header) {
@@ -200,6 +256,7 @@ export async function generateDaily(input, spotifyToken) {
       return { status: 401, body: { error: SPOTIFY_ERRORS.expired.error } }
     }
 
+    const started = Date.now()
     const theme = ERA_THEMES[dayNumber(today) % ERA_THEMES.length]
     const seen = pickHistory.get(userId) ?? []
 
@@ -211,22 +268,80 @@ export async function generateDaily(input, spotifyToken) {
         ? `\nYa recomendados (NO repitas ninguno): ${seen.join('; ')}`
         : '')
 
-    const system = `Sos un curador musical experto, estilo "liner notes" (esos textos que venían en los vinilos contando la historia del disco). Tu trabajo es hacer DESCUBRIR música, no confirmar lo que el usuario ya conoce.
-
-Elegí UN álbum como "descubrimiento del día". Debe ser algo que el usuario muy probablemente NO conoce todavía.
+    const curator = `Sos un curador musical experto, estilo "liner notes" (esos textos que venían en los vinilos contando la historia del disco). Tu trabajo es hacer DESCUBRIR música, no confirmar lo que el usuario ya conoce.
 
 Reglas:
 - Tiene que encajar con los géneros/estilos que ya escucha (o adyacentes). NUNCA un estilo que claramente no escucha.
 - NO recomiendes ninguno de los artistas de su lista de favoritos. Buscá artistas ADYACENTES y menos masivos, que un fan de esos artistas amaría descubrir.
 - EVITÁ los discos obvios, canónicos o "grandes éxitos" que cualquier fan del género ya tiene escuchados. Arriesgá: preferí joyas de culto, artistas de perfil bajo, escenas o subgéneros menos difundidos.
-- El álbum de hoy debe ser: ${theme}.
-- Usá SOLO datos que conozcas con certeza (año, sello, contexto histórico). Si no estás seguro de algún dato, elegí otro álbum que sí conozcas bien. NUNCA inventes álbumes, artistas ni años.
+- El álbum de hoy debe ser: ${theme}.`
+
+    // --- Paso 1: Claude elige A QUIÉN descubrir (no el disco). ---
+    // Pedir el título directamente hacía que Claude acertara el artista pero
+    // inventara el disco. Por eso el disco sale de la lista real del paso 2.
+    const step1 = await askClaude('candidatos', {
+      system: `${curator}
+
+Proponé 4 artistas candidatos para el "descubrimiento del día" de hoy (distintos entre sí). Respondé ÚNICAMENTE con un JSON válido, sin markdown ni texto extra:
+{ "artists": ["string", "string", "string", "string"] }`,
+      content: taste,
+      maxTokens: 2000,
+    })
+    if (step1.stop_reason === 'refusal') {
+      return { status: 422, body: { error: 'Claude rechazó la solicitud.' } }
+    }
+    const candidates = parseJson(step1)?.artists
+    if (!Array.isArray(candidates) || candidates.length === 0) {
+      return { status: 502, body: { error: 'Claude no devolvió artistas candidatos.' } }
+    }
+    console.log(`[daily] candidatos: ${candidates.join(' | ')}`)
+
+    // --- Paso 2: Spotify trae los discos REALES de cada candidato. ---
+    const results = await Promise.all(
+      candidates.map((artist) => fetchArtistAlbums(artist, spotifyToken)),
+    )
+    const failed = results.find((r) => !r.ok)
+    if (failed) {
+      const { status, error } = SPOTIFY_ERRORS[failed.reason]
+      return { status, body: { error } }
+    }
+
+    const seenKeys = new Set(
+      seen.map((entry) => {
+        const [album, artist] = entry.split(' — ')
+        return artist ? historyKey(album, artist) : null
+      }),
+    )
+    const albums = results
+      .flatMap((r) => r.albums)
+      .filter((a) => !seenKeys.has(historyKey(a.album, a.artist)))
+    console.log(`[daily] discos reales en Spotify: ${albums.length}`)
+
+    if (albums.length === 0) {
+      // Ningún candidato tiene discos en Spotify: los anotamos para que al
+      // reintentar Claude proponga otros artistas.
+      remember(userId, candidates)
+      const { status, error } = SPOTIFY_ERRORS.not_found
+      return { status, body: { error } }
+    }
+
+    // --- Paso 3: Claude elige UNO de esa lista y escribe las liner notes. ---
+    const list = albums
+      .map((a) => `${a.id} · ${a.artist} · ${a.album} · ${a.releaseDate}`)
+      .join('\n')
+
+    const step2 = await askClaude('liner notes', {
+      system: `${curator}
+
+Elegí UN álbum como "descubrimiento del día", SOLO de la lista de discos disponibles que te pasa el usuario (formato: id · artista · título · fecha en Spotify). No elijas nada que no esté en la lista.
+
+- Usá SOLO datos que conozcas con certeza (año, sello, contexto histórico). Si no conocés bien ningún disco de la lista, elegí el que mejor conozcas y sé prudente con los datos. NUNCA inventes datos.
+- La fecha de Spotify puede ser la de una reedición o remaster: en "year" poné el año de lanzamiento ORIGINAL.
 
 La idea es que ANTES de darle play entienda de dónde viene la música. Respondé ÚNICAMENTE con un JSON válido (sin markdown, sin texto extra) con este formato exacto:
 {
-  "album": "string",
-  "artist": "string",
-  "year": "string (año de lanzamiento)",
+  "albumId": "string (el id de la lista, tal cual)",
+  "year": "string (año de lanzamiento original)",
   "genre": "string",
   "hook": "una frase corta que enganche, en español",
   "artistStory": "quién es el artista/banda y de dónde viene, en español (2-3 frases)",
@@ -234,65 +349,37 @@ La idea es que ANTES de darle play entienda de dónde viene la música. Respond�
   "worldContext": "qué pasaba en el mundo o en la música en esa época, en español (1-2 frases)",
   "whyYou": "por qué se lo recomendamos según sus gustos, en español (1 frase)",
   "listenFor": "qué prestar atención al escucharlo, en español (1 frase)"
-}`
-
-    // Una sola llamada, sin web search: así entra holgado en el límite de
-    // tiempo de la función serverless de Vercel (antes daba 504 por tardar).
-    // effort 'low' recorta el "pensamiento" de Opus → más rápido y más barato.
-    // OJO: el thinking gasta tokens del mismo max_tokens. Con 2000 se cortaba
-    // el JSON (campos vacíos); 4000 deja lugar para pensar Y escribir todo.
-    const response = await anthropic.messages.create({
-      model: 'claude-opus-4-8',
-      max_tokens: 4000,
-      thinking: { type: 'adaptive' },
-      output_config: { effort: 'low' },
-      system,
-      messages: [{ role: 'user', content: taste }],
+}`,
+      content: `${taste}\n\nDiscos disponibles:\n${list}`,
+      // El thinking gasta tokens del mismo max_tokens: 4000 deja lugar para
+      // pensar Y escribir el JSON completo (con 2000 se cortaba).
+      maxTokens: 4000,
     })
-
-    if (response.stop_reason === 'refusal') {
+    if (step2.stop_reason === 'refusal') {
       return { status: 422, body: { error: 'Claude rechazó la solicitud.' } }
     }
-
-    const text = response.content
-      .filter((block) => block.type === 'text')
-      .map((block) => block.text)
-      .join('\n')
-
-    const match = text.match(/\{[\s\S]*\}/)
-    if (!match) {
-      return {
-        status: 502,
-        body: { error: 'Claude no devolvió un JSON válido.', raw: text },
-      }
+    const notes = parseJson(step2)
+    const chosen = albums.find((a) => a.id === notes?.albumId)
+    if (!chosen) {
+      return { status: 502, body: { error: 'Claude no eligió un álbum de la lista.' } }
     }
 
-    const proposed = JSON.parse(match[0])
-    const found = await findOnSpotify(proposed, spotifyToken)
-
-    if (!found.ok) {
-      // Si no está en Spotify, igual lo anotamos como "ya propuesto" para que
-      // al reintentar Claude no vuelva a sugerir el mismo disco. Si el que
-      // falló fue Spotify (sesión vencida, caída), el álbum puede estar bien:
-      // no lo anotamos.
-      if (found.reason === 'not_found') {
-        console.log(`[daily] no disponible en Spotify: ${proposed.album} — ${proposed.artist}`)
-        rememberPick(userId, seen, proposed)
-      }
-      const { status, error } = SPOTIFY_ERRORS[found.reason]
-      return { status, body: { error } }
-    }
-
-    // De Spotify tomamos SOLO la tapa y el link. Título, artista y AÑO quedan
-    // los de Claude: el release_date de Spotify suele ser el de una reedición
-    // o remaster (ej. 2011 para un disco de 1972) y contradiría las liner notes.
+    // Título, artista, tapa y link salen de Spotify (son reales). El año y
+    // las liner notes, de Claude: el release_date de Spotify suele ser el de
+    // una reedición (ej. 2011 para un disco de 1972).
+    const { albumId: _albumId, ...linerNotes } = notes
     const daily = {
-      ...proposed,
-      coverUrl: found.coverUrl,
-      spotifyUrl: found.spotifyUrl,
+      ...linerNotes,
+      album: chosen.album,
+      artist: chosen.artist,
+      coverUrl: chosen.coverUrl,
+      spotifyUrl: chosen.spotifyUrl,
     }
     dailyCache.set(cacheKey, daily)
-    rememberPick(userId, seen, daily)
+    remember(userId, [`${daily.album} — ${daily.artist}`])
+    console.log(
+      `[daily] elegido: ${daily.album} — ${daily.artist} (${Date.now() - started}ms en total)`,
+    )
 
     return { status: 200, body: { daily, cached: false } }
   } catch (err) {
