@@ -196,7 +196,7 @@ const SPOTIFY_ERRORS = {
   not_found: {
     status: 422,
     error:
-      'Hoy te íbamos a proponer un disco que no está en Spotify. Tocá Reintentar y buscamos otro.',
+      'Hoy no encontramos en Spotify los discos que te íbamos a proponer. Tocá Reintentar y buscamos otros.',
   },
   expired: { status: 401, error: 'Tu sesión expiró, volvé a entrar.' },
   spotify_error: {

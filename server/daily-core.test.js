@@ -260,11 +260,15 @@ test('si ningún candidato tiene discos en Spotify, es un 422 y no se pagan Line
   network.claude.candidates = ['Artista Fantasma']
   network.spotify.catalog = {}
 
-  const { status, claudeCalls } = await countClaudeCalls(() =>
+  const { status, body, claudeCalls } = await countClaudeCalls(() =>
     generateDaily(dailyRequest('no-albums'), TOKEN),
   )
 
   assert.equal(status, 422)
+  assert.equal(
+    body.error,
+    'Hoy no encontramos en Spotify los discos que te íbamos a proponer. Tocá Reintentar y buscamos otros.',
+  )
   assert.equal(claudeCalls, 1)
 })
 
