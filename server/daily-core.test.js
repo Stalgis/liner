@@ -61,3 +61,123 @@ test('el Descubrimiento del día es un Álbum disponible: datos de Spotify, Line
   })
   assert.ok(!('albumId' in body.daily), 'albumId no debe llegar al usuario')
 })
+
+// --- El Descubrimiento del día es un Álbum disponible y no se repite (#3) ---
+
+// La discografía de prueba de Vashti Bunyan, con todo lo que NO debería llegar
+// a Claude: ediciones repetidas, un single, una compilación y un artista
+// de nombre parecido.
+const VASHTI = {
+  'Vashti Bunyan': [
+    spotifyAlbum({ id: 'diamond-remaster', name: 'Just Another Diamond Day (Remastered 2000)', artists: ['Vashti Bunyan'], releaseDate: '2000-07-25' }),
+    spotifyAlbum({ id: 'diamond', name: 'Just Another Diamond Day', artists: ['Vashti Bunyan'], releaseDate: '1970-12-01' }),
+    spotifyAlbum({ id: 'diamond-deluxe', name: 'Just Another Diamond Day (Deluxe Edition)', artists: ['Vashti Bunyan'], releaseDate: '2010-01-01' }),
+    spotifyAlbum({ id: 'lookaftering', name: 'Lookaftering', artists: ['Vashti Bunyan'], releaseDate: '2005-10-03' }),
+    spotifyAlbum({ id: 'single', name: 'Some Things Just Stick in Your Mind', artists: ['Vashti Bunyan'], type: 'single' }),
+    spotifyAlbum({ id: 'compilation', name: 'Some Things Just Stick in Your Mind: Singles and Demos', artists: ['Vashti Bunyan'], type: 'compilation' }),
+    spotifyAlbum({ id: 'tribute', name: 'Diamond Days', artists: ['Vashti Bunyan Tribute Band'] }),
+  ],
+}
+
+// Configura a Claude y a Spotify con la discografía de Vashti Bunyan.
+function useVashti(pick = 'diamond') {
+  network.claude.candidates = ['Vashti Bunyan']
+  network.claude.pick = pick
+  network.spotify.catalog = VASHTI
+}
+
+// La lista de discos que recibió Claude en el último paso de Liner notes,
+// como líneas "id · artista · título · fecha".
+function albumListSentToClaude() {
+  const lastRequest = network.claude.requests.at(-1)
+  const [, list] = lastRequest.messages[0].content.split('Discos disponibles:\n')
+  return list.split('\n')
+}
+
+const listedIds = () => albumListSentToClaude().map((line) => line.split(' · ')[0])
+
+test('Claude elige de una lista con una edición por disco, sin singles, compilaciones ni artistas parecidos', async () => {
+  useVashti()
+
+  const { status } = await generateDaily(dailyRequest('list-shape'), TOKEN)
+
+  assert.equal(status, 200)
+  assert.deepEqual(albumListSentToClaude(), [
+    // De las tres ediciones queda la que no tiene sufijo (aunque no sea la primera).
+    'diamond · Vashti Bunyan · Just Another Diamond Day · 1970-12-01',
+    'lookaftering · Vashti Bunyan · Lookaftering · 2005-10-03',
+  ])
+})
+
+test('el segundo pedido del mismo día sale del cache, sin llamar a Claude', async () => {
+  useVashti()
+  const first = await generateDaily(dailyRequest('same-day'), TOKEN)
+  const claudeCallsBefore = network.claude.requests.length
+
+  const second = await generateDaily(dailyRequest('same-day'), TOKEN)
+
+  assert.equal(second.status, 200)
+  assert.equal(second.body.cached, true)
+  assert.deepEqual(second.body.daily, first.body.daily)
+  assert.equal(network.claude.requests.length, claudeCallsBefore)
+})
+
+test('al día siguiente, el álbum ya propuesto no vuelve a la lista', async () => {
+  useVashti('diamond')
+  await generateDaily(dailyRequest('next-day', { date: '2026-12-15' }), TOKEN)
+
+  useVashti('lookaftering')
+  const { body } = await generateDaily(dailyRequest('next-day', { date: '2026-12-16' }), TOKEN)
+
+  assert.deepEqual(listedIds(), ['lookaftering'])
+  assert.equal(body.daily.album, 'Lookaftering')
+})
+
+test('el historial del navegador excluye un álbum aunque el server no lo recuerde', async () => {
+  useVashti('lookaftering')
+
+  const { status } = await generateDaily(
+    dailyRequest('browser-history', {
+      history: ['Just Another Diamond Day — Vashti Bunyan'],
+    }),
+    TOKEN,
+  )
+
+  assert.equal(status, 200)
+  assert.deepEqual(listedIds(), ['lookaftering'])
+})
+
+test('un historial del navegador mal formado se ignora y el pedido sale bien', async () => {
+  for (const [userId, history] of [
+    ['history-not-array', 'Just Another Diamond Day — Vashti Bunyan'],
+    ['history-bad-entries', [42, null, { album: 'x' }, 'x'.repeat(500)]],
+  ]) {
+    useVashti()
+
+    const { status } = await generateDaily(dailyRequest(userId, { history }), TOKEN)
+
+    assert.equal(status, 200, userId)
+    assert.deepEqual(listedIds(), ['diamond', 'lookaftering'], userId)
+  }
+})
+
+test('remember trae el álbum elegido, también cuando sale del cache', async () => {
+  useVashti()
+
+  const fresh = await generateDaily(dailyRequest('remember-200'), TOKEN)
+  const cached = await generateDaily(dailyRequest('remember-200'), TOKEN)
+
+  assert.deepEqual(fresh.body.remember, ['Just Another Diamond Day — Vashti Bunyan'])
+  assert.equal(cached.body.cached, true)
+  assert.deepEqual(cached.body.remember, ['Just Another Diamond Day — Vashti Bunyan'])
+})
+
+test('si ningún candidato tiene discos, el 422 trae en remember a esos artistas', async () => {
+  network.claude.candidates = ['Artista Fantasma', 'Otro Fantasma']
+  network.spotify.catalog = {}
+
+  const { status, body } = await generateDaily(dailyRequest('remember-422'), TOKEN)
+
+  assert.equal(status, 422)
+  assert.deepEqual(body.remember, ['Artista Fantasma', 'Otro Fantasma'])
+})
