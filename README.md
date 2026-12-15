@@ -12,7 +12,9 @@ Necesitás **Node 18+**, una app de **Spotify** y una **API key de Anthropic**.
 
 En [developer.spotify.com/dashboard](https://developer.spotify.com/dashboard) → **Create app**:
 
-- **Redirect URI** (exacto): `http://127.0.0.1:5173/callback` — tiene que ser `127.0.0.1`, no `localhost`.
+- **Redirect URIs** (exactas, agregá las que uses):
+  - Local: `http://127.0.0.1:5173/callback` — tiene que ser `127.0.0.1`, no `localhost`.
+  - Producción (Vercel): `https://tu-dominio.vercel.app/callback`
 - Marcá **Web API**.
 - Copiá el **Client ID**.
 - En **User Management**, agregá el email de cada cuenta de Spotify que vaya a usar la app. La app está en Development Mode: **solo entran las cuentas registradas ahí**.
