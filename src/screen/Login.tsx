@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
-import { ArrowLeft, Mail } from 'lucide-react'
+import { ArrowLeft } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent } from '@/components/ui/card'
+import { Logo } from '@/components/Logo'
 
 interface LoginProps {
   onSendMagicLink: (email: string) => Promise<void>
@@ -29,55 +29,77 @@ function Login({ onSendMagicLink, onBack }: LoginProps) {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center p-6">
-      <Card className="w-full max-w-sm">
-        <CardContent className="flex flex-col gap-6 p-6">
-          <div>
-            <h1 className="text-2xl font-bold">Entrar a Liner</h1>
-            <p className="mt-1 text-sm text-subdued">
-              Te mandamos un link a tu email. Si es tu primera vez, con eso ya
-              creás tu cuenta.
-            </p>
-          </div>
+    <div className="flex min-h-screen flex-col">
+      <header className="mx-auto flex h-16 w-full max-w-6xl items-center justify-between px-6 lg:px-8">
+        <Logo size={20} />
+        <button
+          type="button"
+          onClick={onBack}
+          className="flex items-center gap-1.5 rounded-md px-2 py-1 text-sm text-subdued transition-colors duration-150 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <ArrowLeft className="size-4" strokeWidth={1.5} />
+          Volver
+        </button>
+      </header>
+
+      <main className="flex flex-1 items-center justify-center px-6 pb-24">
+        <div className="rise-in w-full max-w-sm">
+          <h1 className="text-4xl leading-tight tracking-[-0.01em]">
+            Entrar a Liner
+          </h1>
 
           {status === 'sent' ? (
-            <p role="status" className="text-sm">
-              Listo: revisá <strong>{email}</strong> y tocá el link para entrar.
-              Puede tardar un minuto; mirá también en spam.
-            </p>
+            <div role="status" className="mt-4 flex flex-col gap-3">
+              <p className="text-[15px] leading-6">
+                Te mandamos un link a{' '}
+                <span className="font-medium text-foreground">{email}</span>.
+                Tocalo para entrar.
+              </p>
+              <p className="text-[13px] text-muted">
+                Puede tardar un minuto. Si no llega, mirá en spam.
+              </p>
+            </div>
           ) : (
-            <form onSubmit={handleSubmit} className="flex flex-col gap-3">
-              <label htmlFor="email" className="text-sm font-semibold">
-                Email
-              </label>
-              <input
-                id="email"
-                type="email"
-                required
-                autoComplete="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="vos@ejemplo.com"
-                className="h-11 rounded-md border border-input bg-base px-3 text-base outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              />
-              {error && (
-                <p role="alert" className="text-sm text-destructive">
-                  {error}
-                </p>
-              )}
-              <Button type="submit" size="pill" disabled={status === 'sending'}>
-                <Mail />
-                {status === 'sending' ? 'Enviando…' : 'Mandame el link'}
-              </Button>
-            </form>
+            <>
+              <p className="mt-3 text-[15px] leading-6">
+                Te mandamos un link a tu email. Si es tu primera vez, con eso
+                ya creás tu cuenta.
+              </p>
+              <form onSubmit={handleSubmit} className="mt-8 flex flex-col gap-2">
+                <label
+                  htmlFor="email"
+                  className="text-[13px] font-medium text-subdued"
+                >
+                  Email
+                </label>
+                <input
+                  id="email"
+                  type="email"
+                  required
+                  autoComplete="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="vos@ejemplo.com"
+                  className="h-11 rounded-lg border border-input bg-surface px-3 text-[15px] text-foreground transition-[border-color,box-shadow] duration-150 placeholder:text-muted hover:border-[rgb(27_26_23/0.28)] focus-visible:border-sello focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sello/20"
+                />
+                {error && (
+                  <p role="alert" className="text-[13px] text-destructive">
+                    {error}
+                  </p>
+                )}
+                <Button
+                  type="submit"
+                  size="lg"
+                  disabled={status === 'sending'}
+                  className="mt-4"
+                >
+                  {status === 'sending' ? 'Enviando…' : 'Mandame el link'}
+                </Button>
+              </form>
+            </>
           )}
-
-          <Button variant="ghost" size="pill" onClick={onBack}>
-            <ArrowLeft />
-            Volver
-          </Button>
-        </CardContent>
-      </Card>
+        </div>
+      </main>
     </div>
   )
 }

@@ -1,10 +1,8 @@
 import { useState } from 'react'
-import { LogOut } from 'lucide-react'
 import Landing from './screen/Landing'
 import Login from './screen/Login'
-import { Profile, DailyDiscovery, ConnectSpotify } from './components'
+import { AccountMenu, DailyDiscovery, ConnectSpotify, Logo } from './components'
 import { useAuth, useSpotifyAuth } from './hooks'
-import { Button } from '@/components/ui/button'
 
 function App() {
   // Dos sesiones distintas (ver ADR 0001):
@@ -45,24 +43,20 @@ function App() {
   // 3. Con cuenta → la app. Sin Spotify conectado, primero hay que conectarlo.
   return (
     <div className="min-h-screen">
-      <header className="flex items-center justify-between gap-4 border-b border-border px-6 py-4">
-        <span className="text-lg font-bold">Liner</span>
-        <div className="flex items-center gap-3">
-          <span className="hidden text-sm text-subdued sm:inline">
-            {auth.session.user.email}
-          </span>
-          <Button variant="ghost" size="sm" onClick={signOut}>
-            <LogOut />
-            Cerrar sesión
-          </Button>
+      <header className="border-b border-border">
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-6 lg:px-8">
+          <Logo size={20} />
+          <AccountMenu
+            email={auth.session.user.email ?? ''}
+            spotifyUser={spotify.user}
+            onDisconnectSpotify={spotify.logout}
+            onSignOut={signOut}
+          />
         </div>
       </header>
-      <main className="mx-auto flex max-w-3xl flex-col items-center gap-8 p-8">
+      <main className="mx-auto max-w-6xl px-6 pb-24 pt-10 lg:px-8 lg:pt-12">
         {spotify.user ? (
-          <>
-            <Profile user={spotify.user} onDisconnect={spotify.logout} />
-            <DailyDiscovery userId={spotify.user.id} />
-          </>
+          <DailyDiscovery userId={spotify.user.id} />
         ) : (
           <ConnectSpotify />
         )}

@@ -4,13 +4,15 @@ import { cn } from '@/lib/utils'
 
 // cva define un conjunto de variantes de estilo reutilizables.
 // Las clases usan tokens semánticos (primary, accent, border...) que en
-// app.css están mapeados a tu paleta Spotify.
+// app.css están mapeados a la paleta de Liner (papel, tinta y rojo sello).
+// Todos los tamaños comparten el radio de control (8px): nada de pastillas.
+// Al apretar, el botón se achica apenas (feedback táctil, solo transform).
 const buttonVariants = cva(
-  'inline-flex items-center justify-center gap-2 whitespace-nowrap text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4',
+  'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg text-sm font-medium transition-[color,background-color,border-color,transform] duration-150 ease-out-liner active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0',
   {
     variants: {
       variant: {
-        default: 'bg-primary text-primary-foreground hover:bg-primary/90',
+        default: 'bg-primary text-primary-foreground hover:bg-primary/85',
         secondary:
           'bg-secondary text-secondary-foreground hover:bg-secondary/80',
         outline:
@@ -20,11 +22,9 @@ const buttonVariants = cva(
           'bg-destructive text-destructive-foreground hover:bg-destructive/90',
       },
       size: {
-        default: 'h-10 rounded-md px-5 py-2',
-        sm: 'h-9 rounded-md px-4',
-        lg: 'h-11 rounded-md px-8',
-        // Estilo "píldora" de Spotify, usando tu token --radius-pill
-        pill: 'h-11 rounded-pill px-8',
+        default: 'h-10 px-4',
+        sm: 'h-8 px-3',
+        lg: 'h-11 px-5 text-[15px]',
       },
     },
     defaultVariants: {
