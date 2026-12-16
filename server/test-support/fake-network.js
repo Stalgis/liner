@@ -45,6 +45,50 @@ export const LINER_NOTES = {
   listenFor: 'Qué escuchar.',
 }
 
+// --- Login de Liner (Supabase Auth) ----------------------------------------
+// Como el proyecto real: tokens firmados con ES256 y la clave pública
+// publicada en /auth/v1/.well-known/jwks.json. Los tests firman sus propios
+// tokens con esta clave; un token firmado con OTRA clave es como uno de otro
+// proyecto o inventado.
+const ES256 = { name: 'ECDSA', namedCurve: 'P-256' }
+const LINER_KID = 'liner-test-key'
+const linerKeys = await crypto.subtle.generateKey(ES256, true, ['sign', 'verify'])
+const strangerKeys = await crypto.subtle.generateKey(ES256, true, ['sign', 'verify'])
+const linerJwk = {
+  ...(await crypto.subtle.exportKey('jwk', linerKeys.publicKey)),
+  kid: LINER_KID,
+  alg: 'ES256',
+  use: 'sig',
+}
+
+const base64url = (data) =>
+  Buffer.from(typeof data === 'string' ? data : new Uint8Array(data)).toString('base64url')
+
+// Token de sesión de Liner para `userId` (el `sub`, como el id de auth.users).
+// options.expired: vencido hace una hora. options.forged: firmado con otra
+// clave (de otro proyecto, o inventado).
+export async function linerTokenFor(userId, { expired = false, forged = false } = {}) {
+  const now = Math.floor(Date.now() / 1000)
+  const header = base64url(JSON.stringify({ alg: 'ES256', typ: 'JWT', kid: LINER_KID }))
+  const payload = base64url(
+    JSON.stringify({
+      sub: userId,
+      aud: 'authenticated',
+      role: 'authenticated',
+      iss: `${FAKE_SUPABASE_URL}/auth/v1`,
+      iat: now - 60,
+      exp: expired ? now - 3600 : now + 3600,
+    }),
+  )
+  const key = (forged ? strangerKeys : linerKeys).privateKey
+  const signature = await crypto.subtle.sign(
+    { name: 'ECDSA', hash: 'SHA-256' },
+    key,
+    new TextEncoder().encode(`${header}.${payload}`),
+  )
+  return `${header}.${payload}.${base64url(signature)}`
+}
+
 const json = (body, status = 200) =>
   new Response(JSON.stringify(body), {
     status,
@@ -89,6 +133,11 @@ export function installFakeNetwork() {
       unreachable: false,
       // Parámetros de cada llamada a empezar_generacion, en orden.
       rpcCalls: [],
+      // La tabla `descubrimientos` (la Discoteca), con sus columnas reales.
+      discoteca: [],
+      // Si es true, Supabase responde a todo menos a las claves públicas
+      // (JWKS): el login se puede verificar pero la base no anda.
+      dbUnreachable: false,
     },
   }
 
@@ -155,7 +204,34 @@ export function installFakeNetwork() {
 
     if (url.origin === FAKE_SUPABASE_URL) {
       if (network.supabase.unreachable) throw new TypeError('fetch failed')
-      const { rows } = network.supabase
+
+      if (url.pathname === '/auth/v1/.well-known/jwks.json') {
+        return json({ keys: [linerJwk] })
+      }
+
+      if (network.supabase.dbUnreachable) throw new TypeError('fetch failed')
+      const { rows, discoteca } = network.supabase
+
+      // SELECT … FROM descubrimientos WHERE usuario = … [AND fecha = …]
+      if (url.pathname === '/rest/v1/descubrimientos' && (init.method ?? 'GET') === 'GET') {
+        const eq = (name) => url.searchParams.get(name)?.replace(/^eq\./, '')
+        const usuario = eq('usuario')
+        const fecha = eq('fecha')
+        const found = discoteca
+          .filter((r) => r.usuario === usuario && (!fecha || r.fecha === fecha))
+          .sort((a, b) => b.fecha.localeCompare(a.fecha))
+        return json(found)
+      }
+
+      // INSERT INTO descubrimientos … ON CONFLICT (usuario, fecha) DO NOTHING
+      if (url.pathname === '/rest/v1/descubrimientos' && init.method === 'POST') {
+        const body = JSON.parse(init.body)
+        for (const row of Array.isArray(body) ? body : [body]) {
+          const taken = discoteca.some((r) => r.usuario === row.usuario && r.fecha === row.fecha)
+          if (!taken) discoteca.push(row)
+        }
+        return new Response(null, { status: 201 })
+      }
 
       // Misma lógica que la función SQL empezar_generacion (ver la migración).
       if (url.pathname === '/rest/v1/rpc/empezar_generacion') {

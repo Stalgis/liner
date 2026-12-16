@@ -7,7 +7,7 @@
 import './env.js'
 
 import express from 'express'
-import { bearerToken, generateDaily } from './daily-core.js'
+import { generateDaily, requestTokens } from './daily-core.js'
 
 const app = express()
 // Tope de tamaño del body (lo normal es ~2 KB): nadie manda megas al prompt.
@@ -16,7 +16,7 @@ app.use(express.json({ limit: '50kb' }))
 app.post('/api/daily', async (req, res) => {
   const { status, body } = await generateDaily(
     req.body,
-    bearerToken(req.headers.authorization),
+    requestTokens(req.headers),
   )
   res.status(status).json(body)
 })

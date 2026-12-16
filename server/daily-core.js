@@ -6,6 +6,8 @@
 
 import Anthropic from '@anthropic-ai/sdk'
 import { startGeneration } from './generation-limits.js'
+import { verifyLinerToken } from './liner-auth.js'
+import { readDiscoteca, saveToDiscoteca } from './discoteca.js'
 
 // El SDK toma la API key de process.env.ANTHROPIC_API_KEY automáticamente.
 const anthropic = new Anthropic()
@@ -225,10 +227,20 @@ function mergeHistory(fromServer, fromClient) {
 const historyKey = (album, artist) =>
   `${normalizeTitle(album)} — ${normalizeTitle(artist)}`
 
-// El frontend manda el token de Spotify como "Authorization: Bearer <token>".
+// El frontend manda la sesión de Liner como "Authorization: Bearer <token>".
 export function bearerToken(header) {
   const match = /^Bearer\s+(.+)$/i.exec(header ?? '')
   return match ? match[1] : null
+}
+
+// Los dos tokens de un pedido: la sesión de Liner (Authorization) y el
+// Spotify conectado (X-Spotify-Token). Lo usan server/index.js y api/daily.js.
+export function requestTokens(headers) {
+  const spotify = headers?.['x-spotify-token']
+  return {
+    linerToken: bearerToken(headers?.authorization),
+    spotifyToken: typeof spotify === 'string' && spotify ? spotify : null,
+  }
 }
 
 // --- Límites a lo que manda el navegador ---------------------------------
@@ -282,14 +294,16 @@ async function fetchSpotifyUserId(token) {
     : { ok: false, reason: 'spotify_error' }
 }
 
-// Genera (o devuelve del cache) el descubrimiento del día.
+// Genera (o devuelve del cache o de la Discoteca) el descubrimiento del día.
 // input = { topArtists, topTracks, genres, date, history } (un userId en el
-//   body se ignora: el usuario sale del token de Spotify)
+//   body se ignora: el usuario sale del token de Liner)
 //   history = "ya propuestos" que guardó el navegador (strings "Álbum — Artista")
-// spotifyToken = token del usuario (viene en el header Authorization)
+// tokens.linerToken = sesión de Liner (header Authorization): de ahí sale
+//   QUIÉN pide. tokens.spotifyToken = su Spotify conectado (header
+//   X-Spotify-Token): con él se buscan los discos reales.
 // return = { status: number, body: object }. En 200 y en 422, body.remember
 // trae lo que el navegador tiene que sumar a su historial.
-export async function generateDaily(input, spotifyToken) {
+export async function generateDaily(input, { linerToken, spotifyToken } = {}) {
   try {
     // 1) Validaciones gratis: nada de lo que manda el navegador llega a
     //    Claude sin pasar por acá (tipos, cantidades y largos acotados).
@@ -313,10 +327,19 @@ export async function generateDaily(input, spotifyToken) {
       }
     }
 
-    // 2) El token tiene que ser de una cuenta real de Spotify, y de ahí sale
-    //    el userId: NUNCA del body. Esto va antes del cache y de cualquier
-    //    llamada a Claude, así nadie puede gastar créditos con un token falso
-    //    ni leer o escribir el Descubrimiento del día de otra persona.
+    // 2) Quién pide sale del token de Liner (firma verificada), NUNCA del
+    //    body. Esto va antes del cache y de cualquier llamada a Claude, así
+    //    nadie puede gastar créditos con un token falso ni leer o escribir el
+    //    Descubrimiento del día de otra persona.
+    const login = await verifyLinerToken(linerToken)
+    if (!login.ok) {
+      const { status, error } = LINER_ERRORS[login.reason]
+      return { status, body: { error } }
+    }
+    const userId = login.userId
+
+    // 3) Su Spotify conectado tiene que ser una cuenta real: con ese token se
+    //    buscan los discos, y si venció no tiene sentido pagar a Claude.
     if (!spotifyToken) {
       return { status: 401, body: { error: SPOTIFY_ERRORS.expired.error } }
     }
@@ -325,13 +348,12 @@ export async function generateDaily(input, spotifyToken) {
       const { status, error } = SPOTIFY_ERRORS[me.reason]
       return { status, body: { error } }
     }
-    const userId = me.userId
 
     console.log(
       `[daily] user=${userId} artists=${topArtists.length} tracks=${topTracks.length} genres=${genres.length}`,
     )
 
-    // 3) Estable por día: si ya lo generamos hoy, lo devolvemos sin llamar a Claude.
+    // 4) Estable por día: si ya lo generamos hoy, lo devolvemos sin llamar a Claude.
     const cacheKey = `${userId}:${today}`
     if (dailyCache.has(cacheKey)) {
       const daily = dailyCache.get(cacheKey)
@@ -346,21 +368,20 @@ export async function generateDaily(input, spotifyToken) {
       console.log(`[daily] ya se está generando ${cacheKey}: esperamos esa`)
       return await pending
     }
-    // 4) Una Generación nueva: primero el límite diario, después Claude.
-    //    Se registra como "en curso" ANTES de consultar el límite, así un
-    //    pedido simultáneo espera esta misma y no cuenta una segunda.
-    const generation = limitedGeneration(userId, () =>
-      createDaily({
-        userId,
-        topArtists,
-        topTracks,
-        genres,
-        today,
-        cacheKey,
-        spotifyToken,
-        history,
-      }),
-    ).finally(() => inFlight.delete(cacheKey))
+    // 5) La Discoteca y, si hace falta, una Generación nueva (primero el
+    //    límite diario, después Claude). Se registra como "en curso" ANTES de
+    //    leer la Discoteca, así un pedido simultáneo espera esta misma y no
+    //    cuenta una segunda.
+    const generation = fromDiscotecaOrGenerate({
+      userId,
+      topArtists,
+      topTracks,
+      genres,
+      today,
+      cacheKey,
+      spotifyToken,
+      history,
+    }).finally(() => inFlight.delete(cacheKey))
     inFlight.set(cacheKey, generation)
     return await generation
   } catch (err) {
@@ -369,6 +390,41 @@ export async function generateDaily(input, spotifyToken) {
     console.error('Error en generateDaily:', err)
     return { status: 500, body: { error: INTERNAL_ERROR } }
   }
+}
+
+// Mensajes cuando no se puede verificar el login de Liner (ver liner-auth.js).
+const LINER_ERRORS = {
+  invalid: { status: 401, error: 'Tu sesión de Liner expiró. Volvé a entrar.' },
+  unavailable: {
+    status: 503,
+    error: 'No pudimos generar tu descubrimiento ahora. Probá en un rato.',
+  },
+}
+
+// Si el de hoy ya está en la Discoteca (lo armó otra instancia, o antes de un
+// reinicio), lo devuelve. Si no, genera uno nuevo sin repetir lo guardado.
+async function fromDiscotecaOrGenerate(request) {
+  const { userId, today, cacheKey } = request
+  const discoteca = await readDiscoteca(userId, today)
+  if (!discoteca.ok) {
+    // Sin la Discoteca no sabemos si hoy ya tiene uno, ni qué no repetir:
+    // no se paga una Generación a ciegas.
+    const { status, error } = LINER_ERRORS.unavailable
+    return { status, body: { error } }
+  }
+  if (discoteca.today) {
+    const daily = discoteca.today
+    dailyCache.set(cacheKey, daily)
+    return {
+      status: 200,
+      body: { daily, cached: true, remember: [`${daily.album} — ${daily.artist}`] },
+    }
+  }
+  return limitedGeneration(userId, () =>
+    // La Discoteca va al final: si hay que recortar a MAX_HISTORY, se
+    // conserva antes que lo que recuerda el navegador.
+    createDaily({ ...request, history: mergeHistory(request.history, discoteca.past) }),
+  )
 }
 
 // Mensajes cuando no se puede empezar una Generación (ver generation-limits.js).
@@ -534,6 +590,7 @@ La idea es que ANTES de darle play entienda de dónde viene la música. Respond�
       spotifyUrl: chosen.spotifyUrl,
     }
     dailyCache.set(cacheKey, daily)
+    await saveToDiscoteca(userId, today, chosen.id, daily)
     const entry = `${daily.album} — ${daily.artist}`
     remember(userId, [entry])
     console.log(

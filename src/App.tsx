@@ -61,7 +61,7 @@ function App() {
         {spotify.user ? (
           <>
             <Profile user={spotify.user} onDisconnect={spotify.logout} />
-            <DailyDiscovery userId={spotify.user.id} />
+            <DailyDiscovery userId={auth.session.user.id} />
           </>
         ) : (
           <ConnectSpotify />
