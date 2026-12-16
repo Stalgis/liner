@@ -35,7 +35,7 @@ export function MagneticButton({ children }: { children: ReactNode }) {
     >
       <div
         aria-hidden
-        className="pointer-events-none absolute inset-0 -z-10 rounded-pill bg-spotify/40 blur-xl"
+        className="pointer-events-none absolute inset-0 -z-10 rounded-pill bg-sello/40 blur-xl"
       />
       {children}
     </motion.div>

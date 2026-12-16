@@ -1,53 +1,60 @@
 @import "tailwindcss";
 
+/* Liner sale del dorso impreso de un disco: papel, tinta y un solo color,
+   el rojo de la etiqueta del vinilo. El color fuerte de cada pantalla lo
+   pone la tapa del disco, no la interfaz. */
 @theme {
-  /* brand */
-  --color-spotify: #1ED760;
-  --color-spotify-classic: #1DB954;
-  --color-spotify-hover: #1FDF64;
+  /* Papel: superficies de más hundida a más levantada */
+  --color-base: #F7F5F0;      /* fondo de toda la app */
+  --color-surface: #FDFCFA;   /* cards y paneles apoyados sobre el papel */
+  --color-elevated: #EEEBE4;  /* hover, skeletons, superficies hundidas */
 
-  /* surfaces */
-  --color-base: #121212;      /* fondo principal */
-  --color-surface: #181818;   /* cards */
-  --color-elevated: #282828;  /* hover / cards elevadas */
-  --color-press: #000000;
+  /* Tinta: tres roles de texto (todos pasan 4.5:1 sobre el papel) */
+  --color-text: #1B1A17;      /* principal */
+  --color-subdued: #57524A;   /* secundario */
+  --color-muted: #6E695F;     /* metadata, ayudas */
 
-  /* text */
-  --color-text: #FFFFFF;
-  --color-subdued: #B3B3B3;
-  --color-muted: #6A6A6A;
+  /* Líneas: la misma tinta muy diluida */
+  --color-line: rgb(27 26 23 / 0.1);
 
-  /* borders */
-  --color-line: #2A2A2A;
-
-  /* Liner: el rojo tinta de la etiqueta del vinilo (logo y acento) */
+  /* El único acento: rojo tinta de la etiqueta del vinilo.
+     Logo, foco, selección y el detalle que importa. Nunca superficies. */
   --color-sello: #B8321F;
+  --color-sello-ink: #A12B1A; /* el mismo rojo, un poco más oscuro, para hover */
 
-  /* font + radios */
-  --font-sans: "Montserrat", system-ui, sans-serif;
-  --font-serif: "Newsreader", Georgia, serif;
-  --radius-pill: 500px;
+  /* Spotify es una fuente más: su verde solo marca sus links, como un punto
+     chico, nunca como texto (sobre el papel no llega al contraste). */
+  --color-spotify: #1DB954;
 
-  /* Tokens semánticos de shadcn, mapeados a tu marca.
-     Los componentes de shadcn usan estos nombres (primary, card, border...). */
+  /* Tipografía */
+  --font-sans: "Instrument Sans", system-ui, sans-serif;  /* interfaz */
+  --font-serif: "Newsreader", Georgia, serif;             /* títulos y Liner notes */
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;  /* metadata y catálogo */
+
+  /* Movimiento: una sola curva y pocas duraciones */
+  --ease-out-liner: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* Tokens semánticos de shadcn, mapeados a Liner.
+     Los componentes de ui/ usan estos nombres (primary, card, border...). */
   --color-background: var(--color-base);
   --color-foreground: var(--color-text);
   --color-card: var(--color-surface);
   --color-card-foreground: var(--color-text);
   --color-popover: var(--color-surface);
   --color-popover-foreground: var(--color-text);
-  --color-primary: var(--color-spotify);
-  --color-primary-foreground: var(--color-press);
+  /* La acción principal es tinta sobre papel; el rojo queda para el logo */
+  --color-primary: var(--color-text);
+  --color-primary-foreground: var(--color-base);
   --color-secondary: var(--color-elevated);
   --color-secondary-foreground: var(--color-text);
-  --color-muted-foreground: var(--color-subdued);
+  --color-muted-foreground: var(--color-muted);
   --color-accent: var(--color-elevated);
   --color-accent-foreground: var(--color-text);
-  --color-destructive: #E22134;
+  --color-destructive: #B42318;
   --color-destructive-foreground: #FFFFFF;
   --color-border: var(--color-line);
-  --color-input: var(--color-line);
-  --color-ring: var(--color-spotify);
+  --color-input: rgb(27 26 23 / 0.18);
+  --color-ring: var(--color-sello);
 }
 
 /* Estilos por defecto para toda la app.
@@ -59,16 +66,23 @@
     font-family: var(--font-sans);
     margin: 0;
     min-height: 100vh;
+    -webkit-font-smoothing: antialiased;
   }
 
-  /* Tipografía base de toda la app */
+  /* Los títulos son serif y livianos: la jerarquía sale del tamaño,
+     no del peso. */
   h1, h2, h3 {
-    font-weight: 700;
+    font-family: var(--font-serif);
+    font-weight: 500;
     color: var(--color-text);
   }
 
   p {
     color: var(--color-subdued);
+  }
+
+  ::selection {
+    background-color: rgb(184 50 31 / 0.16);
   }
 }
 

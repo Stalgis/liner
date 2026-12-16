@@ -46,20 +46,20 @@ export function FlipCard() {
 
         {/* DORSO */}
         <div
-          className="absolute inset-0 flex flex-col gap-3 overflow-hidden rounded-xl border border-spotify/40 bg-card p-5"
+          className="absolute inset-0 flex flex-col gap-3 overflow-hidden rounded-xl border border-sello/40 bg-card p-5"
           style={{
             backfaceVisibility: 'hidden',
             WebkitBackfaceVisibility: 'hidden',
             transform: 'rotateY(180deg)',
           }}
         >
-          <span className="text-xs font-semibold uppercase tracking-wide text-spotify">
+          <span className="text-xs font-semibold uppercase tracking-wide text-sello">
             Liner notes
           </span>
           <p className="text-sm leading-relaxed text-subdued">
             {DAY_PICK.story}
           </p>
-          <div className="mt-auto flex items-center gap-2 text-sm font-semibold text-spotify">
+          <div className="mt-auto flex items-center gap-2 text-sm font-semibold text-sello">
             <Play className="size-4" />
             Ahora sí, dale play
           </div>

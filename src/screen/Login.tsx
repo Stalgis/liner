@@ -65,14 +65,14 @@ function Login({ onSendMagicLink, onBack }: LoginProps) {
                   {error}
                 </p>
               )}
-              <Button type="submit" size="pill" disabled={status === 'sending'}>
+              <Button type="submit" size="lg" disabled={status === 'sending'}>
                 <Mail />
                 {status === 'sending' ? 'Enviando…' : 'Mandame el link'}
               </Button>
             </form>
           )}
 
-          <Button variant="ghost" size="pill" onClick={onBack}>
+          <Button variant="ghost" size="lg" onClick={onBack}>
             <ArrowLeft />
             Volver
           </Button>

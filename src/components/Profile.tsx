@@ -29,11 +29,11 @@ function Profile({ user, onDisconnect }: ProfileProps) {
         </div>
 
         <div className="flex flex-col items-center gap-2">
-          <Button variant="outline" size="pill" onClick={switchAccount}>
+          <Button variant="outline" size="lg" onClick={switchAccount}>
             <ArrowLeftRight />
             Cambiar de cuenta
           </Button>
-          <Button variant="ghost" size="pill" onClick={onDisconnect}>
+          <Button variant="ghost" size="lg" onClick={onDisconnect}>
             <Unplug />
             Desconectar Spotify
           </Button>

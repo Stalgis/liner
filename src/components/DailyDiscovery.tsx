@@ -34,7 +34,7 @@ function Section({
 }) {
   return (
     <div className="flex flex-col gap-1">
-      <span className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-spotify">
+      <span className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-sello">
         <Icon className="size-4" />
         {label}
       </span>
@@ -166,7 +166,7 @@ function DailyDiscovery({ userId }: DailyDiscoveryProps) {
           <p className="text-sm text-destructive">{error}</p>
           <Button
             variant="outline"
-            size="pill"
+            size="lg"
             onClick={() => setAttempt((a) => a + 1)}
           >
             <RefreshCw />
@@ -190,7 +190,7 @@ function DailyDiscovery({ userId }: DailyDiscoveryProps) {
             className="size-28 shrink-0 self-center rounded-md object-cover sm:self-start"
           />
           <div className="flex flex-col gap-1 text-center sm:text-left">
-            <span className="inline-flex items-center justify-center gap-1.5 self-center text-xs font-semibold uppercase tracking-wide text-spotify sm:self-start">
+            <span className="inline-flex items-center justify-center gap-1.5 self-center text-xs font-semibold uppercase tracking-wide text-sello sm:self-start">
               <CalendarDays className="size-4" />
               El álbum de hoy
             </span>
@@ -205,7 +205,7 @@ function DailyDiscovery({ userId }: DailyDiscoveryProps) {
               href={pick.spotifyUrl}
               target="_blank"
               rel="noreferrer"
-              className="mt-1 inline-flex items-center justify-center gap-1.5 self-center text-sm font-semibold text-spotify hover:underline sm:self-start"
+              className="mt-1 inline-flex items-center justify-center gap-1.5 self-center text-sm font-semibold text-sello hover:underline sm:self-start"
             >
               <Music2 className="size-4" />
               Abrir en Spotify

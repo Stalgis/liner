@@ -20,7 +20,7 @@ function ConnectSpotify() {
           Por ahora solo funciona con las cuentas de Spotify habilitadas en la
           beta.
         </p>
-        <Button size="pill" onClick={login}>
+        <Button size="lg" onClick={login}>
           <Music />
           Conectar Spotify
         </Button>

@@ -86,14 +86,14 @@ function Landing({ onEnter }: LandingProps) {
         {/* Glow superior con parallax */}
         <motion.div
           style={{ y: reduce ? 0 : glowY }}
-          className="absolute left-1/4 top-[-8%] size-[600px] -translate-x-1/2 rounded-full bg-spotify/12 blur-[160px]"
+          className="absolute left-1/4 top-[-8%] size-[600px] -translate-x-1/2 rounded-full bg-sello/12 blur-[160px]"
         />
         {/* Glow inferior: da continuidad a las secciones de abajo */}
-        <div className="absolute -bottom-[10%] -right-[5%] size-[520px] rounded-full bg-spotify/10 blur-[170px]" />
+        <div className="absolute -bottom-[10%] -right-[5%] size-[520px] rounded-full bg-sello/10 blur-[170px]" />
         {/* Spotlight que sigue el cursor en TODA la página (solo transform) */}
         {!reduce && (
           <motion.div className="absolute left-0 top-0" style={{ x: mx, y: my }}>
-            <div className="size-[450px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-spotify/15 blur-[130px]" />
+            <div className="size-[450px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-sello/15 blur-[130px]" />
           </motion.div>
         )}
       </div>
@@ -108,7 +108,7 @@ function Landing({ onEnter }: LandingProps) {
             {/* Izquierda: copy */}
             <div className="text-center lg:text-left">
               <span className="mb-6 inline-flex items-center gap-2 rounded-pill border border-border bg-card px-4 py-1.5 text-sm text-subdued">
-                <Sparkles className="size-4 text-spotify" />
+                <Sparkles className="size-4 text-sello" />
                 Tu curador musical diario
               </span>
 
@@ -139,7 +139,7 @@ function Landing({ onEnter }: LandingProps) {
                     }}
                   >
                     <span
-                      className={i === GREEN_WORD ? 'text-spotify' : undefined}
+                      className={i === GREEN_WORD ? 'text-sello' : undefined}
                     >
                       {word}
                     </span>
@@ -155,7 +155,7 @@ function Landing({ onEnter }: LandingProps) {
 
               <div className="mt-10 flex flex-col items-center gap-3 lg:items-start">
                 <MagneticButton>
-                  <Button onClick={onEnter} size="pill" className="text-base">
+                  <Button onClick={onEnter} size="lg" className="text-base">
                     <Music />
                     Entrar
                   </Button>
@@ -194,7 +194,7 @@ function Landing({ onEnter }: LandingProps) {
               >
                 <Card className="h-full">
                   <CardContent className="flex flex-col gap-3 p-6">
-                    <div className="flex size-11 items-center justify-center rounded-lg bg-spotify/15 text-spotify">
+                    <div className="flex size-11 items-center justify-center rounded-lg bg-sello/15 text-sello">
                       <feature.icon className="size-5" />
                     </div>
                     <h3 className="text-lg font-semibold">{feature.title}</h3>
@@ -218,7 +218,7 @@ function Landing({ onEnter }: LandingProps) {
           </p>
           <div className="mt-8 flex justify-center">
             <MagneticButton>
-              <Button onClick={onEnter} size="pill" className="text-base">
+              <Button onClick={onEnter} size="lg" className="text-base">
                 <Music />
                 Entrar
               </Button>
