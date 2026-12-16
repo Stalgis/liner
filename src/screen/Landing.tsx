@@ -2,7 +2,7 @@ import { Button } from '@/components/ui/button'
 import { Logo } from '@/components/Logo'
 import { Preview } from './landing/Preview'
 
-// Lo que Liner hace, en cuatro puntos. Los textos siguen el glosario: un
+// Lo que Liner hace, en tres puntos. Los textos siguen el glosario: un
 // álbum por día, con sus Liner notes.
 const POINTS = [
   {
@@ -16,10 +16,6 @@ const POINTS = [
   {
     title: 'Toda la historia de la música',
     text: 'Un día algo recién salido, al otro un clásico o una joya olvidada, siempre cerca de los estilos que ya escuchás.',
-  },
-  {
-    title: 'Aprende de vos',
-    text: 'Al final dejás tu opinión sobre el disco y se guarda. Así cada día te conoce mejor y afina lo que te propone.',
   },
 ]
 
