@@ -1,4 +1,4 @@
-import type { SpotifyUser } from '../types'
+import type { SpotifyUser, Track } from '../types'
 
 // --- Configuración ---
 // El Client ID sale de tu app en https://developer.spotify.com/dashboard
@@ -182,4 +182,34 @@ export async function fetchTaste(token: string): Promise<{
   )
 
   return { topArtists, topTracks, genres }
+}
+
+// Lista de canciones de un álbum, en orden. Hasta 50 temas alcanza para
+// casi cualquier disco; si hay más, mostramos los primeros 50.
+export async function fetchAlbumTracks(
+  token: string,
+  albumId: string,
+  signal?: AbortSignal,
+): Promise<Track[]> {
+  const res = await fetch(
+    `https://api.spotify.com/v1/albums/${albumId}/tracks?limit=50`,
+    { headers: { Authorization: `Bearer ${token}` }, signal },
+  )
+  if (!res.ok) throw new Error(`No se pudo leer la lista de canciones: ${res.status}`)
+  const data = await res.json()
+  return (data.items ?? []).map(
+    (t: {
+      id: string
+      disc_number: number
+      track_number: number
+      name: string
+      duration_ms: number
+    }) => ({
+      id: t.id,
+      disc: t.disc_number,
+      n: t.track_number,
+      name: t.name,
+      durationMs: t.duration_ms,
+    }),
+  )
 }

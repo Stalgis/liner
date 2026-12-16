@@ -14,6 +14,7 @@ import {
 import type { DailyPick } from '../types'
 import { Button } from '@/components/ui/button'
 import { Sleeve } from './Sleeve'
+import { Tracklist } from './Tracklist'
 
 // El Descubrimiento del día, compuesto como un disco abierto:
 //   - a la izquierda, el sobre (la tapa real con el vinilo asomando);
@@ -167,13 +168,22 @@ function DailyDiscovery({ userId }: DailyDiscoveryProps) {
 
       {!loading && !error && pick && (
         <article className="grid items-start gap-12 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-16">
-          {/* El sobre: queda a la vista mientras se leen las notas */}
-          <div className="lg:sticky lg:top-10">
+          {/* El sobre y su Lista de canciones: quedan juntos a la vista
+              mientras se leen las notas. En desktop el bloque es sticky y,
+              si no entra en la pantalla, la lista scrollea por dentro.
+              En mobile el bloque se disuelve (contents) para que la lista
+              vaya al final, después del dorso. */}
+          <div className="contents lg:sticky lg:top-10 lg:flex lg:max-h-[calc(100svh-5rem)] lg:flex-col">
             <Sleeve coverUrl={pick.coverUrl} alt={`Tapa de ${pick.album}`} />
+            <Tracklist
+              spotifyUrl={pick.spotifyUrl}
+              artist={pick.artist}
+              className="order-3 lg:order-none lg:mt-10 lg:flex lg:min-h-0 lg:w-[86%] lg:flex-col"
+            />
           </div>
 
           {/* El dorso */}
-          <div className="flex flex-col">
+          <div className="order-2 flex flex-col lg:order-none">
             <p className="font-mono text-xs text-muted">
               {pick.year} · {pick.genre}
             </p>
