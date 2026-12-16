@@ -205,7 +205,7 @@ function Gustos({ state, onDone }: GustosProps) {
       )}
 
       <div className="flex flex-col items-start gap-2">
-        <Button size="pill" disabled={missing > 0} onClick={onDone}>
+        <Button size="lg" disabled={missing > 0} onClick={onDone}>
           Listo
         </Button>
         {missing > 0 && (

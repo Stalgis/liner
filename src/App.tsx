@@ -1,13 +1,11 @@
 import { useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
-import { Heart, LogOut } from 'lucide-react'
 import Landing from './screen/Landing'
 import Login from './screen/Login'
 import Gustos from './screen/Gustos'
-import { Profile, DailyDiscovery, ConnectSpotify } from './components'
+import { AccountMenu, DailyDiscovery, ConnectSpotify, Logo } from './components'
 import { useAuth, useGustos, useSpotifyAuth } from './hooks'
 import { MIN_GUSTOS } from './lib/gustos'
-import { Button } from '@/components/ui/button'
 
 function App() {
   // Dos sesiones distintas (ver ADR 0001):
@@ -61,34 +59,27 @@ function Home({ session, spotify, onSignOut }: HomeProps) {
 
   return (
     <div className="min-h-screen">
-      <header className="flex items-center justify-between gap-4 border-b border-border px-6 py-4">
-        <span className="text-lg font-bold">Liner</span>
-        <div className="flex items-center gap-3">
-          <span className="hidden text-sm text-subdued sm:inline">
-            {session.user.email}
-          </span>
-          {!needsGustos && !editingGustos && (
-            <Button variant="ghost" size="sm" onClick={() => setEditingGustos(true)}>
-              <Heart />
-              Mis Gustos
-            </Button>
-          )}
-          <Button variant="ghost" size="sm" onClick={onSignOut}>
-            <LogOut />
-            Cerrar sesión
-          </Button>
+      <header className="border-b border-border">
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-6 lg:px-8">
+          <Logo size={20} />
+          <AccountMenu
+            email={session.user.email ?? ''}
+            spotifyUser={spotify.user}
+            onEditGustos={
+              needsGustos || editingGustos ? undefined : () => setEditingGustos(true)
+            }
+            onDisconnectSpotify={spotify.logout}
+            onSignOut={onSignOut}
+          />
         </div>
       </header>
-      <main className="mx-auto flex max-w-3xl flex-col items-center gap-8 p-8">
+      <main className="mx-auto max-w-6xl px-6 pb-24 pt-10 lg:px-8 lg:pt-12">
         {needsGustos || editingGustos ? (
           <Gustos state={gustos} onDone={() => setEditingGustos(false)} />
         ) : spotify.user ? (
           // Por ahora el Descubrimiento del día sale del Spotify conectado;
           // que salga de los Gustos es el paso siguiente de #7.
-          <>
-            <Profile user={spotify.user} onDisconnect={spotify.logout} />
-            <DailyDiscovery userId={session.user.id} />
-          </>
+          <DailyDiscovery userId={session.user.id} />
         ) : (
           <ConnectSpotify />
         )}

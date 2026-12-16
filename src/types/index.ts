@@ -26,3 +26,12 @@ export interface DailyPick {
   coverUrl: string
   spotifyUrl: string
 }
+
+// Una canción de la Lista de canciones del disco (sale de Spotify).
+export interface Track {
+  id: string
+  disc: number
+  n: number
+  name: string
+  durationMs: number
+}
