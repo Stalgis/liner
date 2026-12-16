@@ -124,7 +124,7 @@ function Gustos({ state, onDone }: GustosProps) {
             onChange={(e) => setQuery(e.target.value)}
             placeholder={tipo === 'artista' ? 'Ej: Caetano Veloso' : 'Ej: Clube da Esquina'}
             maxLength={100}
-            className="h-11 w-full rounded-md border border-input bg-base pl-9 pr-3 text-base outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="h-11 w-full rounded-md border border-input bg-base pl-9 pr-3 text-[16px] text-foreground placeholder:text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />
         </label>
 

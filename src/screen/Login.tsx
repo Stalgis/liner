@@ -58,7 +58,7 @@ function Login({ onSendMagicLink, onBack }: LoginProps) {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="vos@ejemplo.com"
-                className="h-11 rounded-md border border-input bg-base px-3 text-base outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="h-11 rounded-md border border-input bg-base px-3 text-[16px] text-foreground placeholder:text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
               />
               {error && (
                 <p role="alert" className="text-sm text-destructive">
