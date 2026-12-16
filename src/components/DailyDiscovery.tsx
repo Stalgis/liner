@@ -14,6 +14,7 @@ import {
 import type { DailyPick } from '../types'
 import { Button } from '@/components/ui/button'
 import { Sleeve } from './Sleeve'
+import { Tracklist } from './Tracklist'
 
 // El Descubrimiento del día, compuesto como un disco abierto:
 //   - a la izquierda, el sobre (la tapa real con el vinilo asomando);
@@ -223,6 +224,8 @@ function DailyDiscovery({ userId }: DailyDiscoveryProps) {
                 ))}
               </dl>
             </div>
+
+            <Tracklist spotifyUrl={pick.spotifyUrl} artist={pick.artist} />
           </div>
         </article>
       )}
