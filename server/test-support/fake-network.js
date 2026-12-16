@@ -89,6 +89,19 @@ export async function linerTokenFor(userId, { expired = false, forged = false } 
   return `${header}.${payload}.${base64url(signature)}`
 }
 
+// El token que entrega el Spotify falso a la app (Client Credentials).
+const APP_TOKEN = 'app-token'
+
+// Un artista con la forma que devuelve la búsqueda de Spotify.
+export function spotifyArtist({ id, name, image = true }) {
+  return {
+    id,
+    name,
+    images: image ? [{ url: `https://img.example/${id}.jpg` }] : [],
+    external_urls: { spotify: `https://open.spotify.com/artist/${id}` },
+  }
+}
+
 const json = (body, status = 200) =>
   new Response(JSON.stringify(body), {
     status,
@@ -124,6 +137,20 @@ export function installFakeNetwork() {
       meUnreachable: false,
       // Artistas buscados, en orden.
       searches: [],
+    },
+    // Spotify con las credenciales de la APP (Client Credentials), sin
+    // ningún usuario: lo usa la búsqueda de Gustos.
+    spotifyApp: {
+      // Pedidos de token: { clientId, clientSecret }, en orden.
+      tokenRequests: [],
+      // Código de estado del pedido de token (200 = credenciales válidas).
+      tokenStatus: 200,
+      // Resultados de la búsqueda por tipo, tal como los devuelve Spotify.
+      results: { artist: [], album: [] },
+      // Búsquedas recibidas: { q, type, limit }, en orden.
+      searches: [],
+      // Código de estado de las búsquedas (200 = normal).
+      status: 200,
     },
     supabase: {
       // La tabla `generaciones`: { id, usuario, resultado }. Todas cuentan
@@ -190,6 +217,36 @@ export function installFakeNetwork() {
       return userId
         ? json({ id: userId })
         : json({ error: { status: 401, message: 'Invalid access token' } }, 401)
+    }
+
+    // Token de la app: POST /api/token con grant_type=client_credentials y
+    // las credenciales en Basic auth.
+    if (url.hostname === 'accounts.spotify.com' && url.pathname === '/api/token') {
+      const basic = new Headers(init.headers).get('authorization') ?? ''
+      const [clientId, clientSecret] = Buffer.from(basic.replace(/^Basic /, ''), 'base64')
+        .toString()
+        .split(':')
+      network.spotifyApp.tokenRequests.push({ clientId, clientSecret })
+      const grant = new URLSearchParams(String(init.body)).get('grant_type')
+      if (network.spotifyApp.tokenStatus !== 200 || grant !== 'client_credentials') {
+        return json({ error: 'invalid_client' }, network.spotifyApp.tokenStatus)
+      }
+      return json({ access_token: APP_TOKEN, token_type: 'Bearer', expires_in: 3600 })
+    }
+
+    // Búsqueda con el token de la APP (Gustos): artistas o álbumes por texto.
+    const auth = new Headers(init.headers).get('authorization')
+    if (url.hostname === 'api.spotify.com' && auth === `Bearer ${APP_TOKEN}`) {
+      const type = url.searchParams.get('type')
+      network.spotifyApp.searches.push({
+        q: url.searchParams.get('q'),
+        type,
+        limit: Number(url.searchParams.get('limit')),
+      })
+      if (network.spotifyApp.status !== 200) {
+        return json({ error: { status: network.spotifyApp.status } }, network.spotifyApp.status)
+      }
+      return json({ [`${type}s`]: { items: network.spotifyApp.results[type] ?? [] } })
     }
 
     if (url.hostname === 'api.spotify.com') {
