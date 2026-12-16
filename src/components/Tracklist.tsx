@@ -8,6 +8,7 @@ import {
   getToken,
 } from '../lib'
 import type { Track } from '../types'
+import { cn } from '@/lib/utils'
 
 // La Lista de canciones, como en el dorso de un LP: número, título y
 // duración, separados por líneas finas. Cada canción se despliega con un
@@ -21,9 +22,10 @@ import type { Track } from '../types'
 interface TracklistProps {
   spotifyUrl: string
   artist: string
+  className?: string
 }
 
-export function Tracklist({ spotifyUrl, artist }: TracklistProps) {
+export function Tracklist({ spotifyUrl, artist, className }: TracklistProps) {
   const [tracks, setTracks] = useState<Track[] | null>(null)
 
   useEffect(() => {
@@ -46,51 +48,55 @@ export function Tracklist({ spotifyUrl, artist }: TracklistProps) {
   const discs = [...new Set(tracks.map((t) => t.disc))]
 
   return (
-    <div className="mt-14">
+    <div className={cn('mt-2', className)}>
       <h2 className="font-sans text-[13px] font-medium text-muted">
         Lista de canciones
       </h2>
-      {discs.map((disc) => (
-        <div key={disc}>
-          {discs.length > 1 && (
-            <p className="mt-6 font-mono text-xs text-muted">Disco {disc}</p>
-          )}
-          <ol className="mt-3 border-t border-border">
-            {tracks
-              .filter((t) => t.disc === disc)
-              .map((track) => (
-                <li key={track.id} className="border-b border-border">
-                  <details className="group">
-                    <summary className="grid cursor-pointer list-none grid-cols-[32px_minmax(0,1fr)_auto_16px] items-baseline gap-3 py-3 transition-colors duration-150 ease-out-liner hover:text-sello focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background [&::-webkit-details-marker]:hidden">
-                      <span className="font-mono text-xs tabular-nums text-muted">
-                        {String(track.n).padStart(2, '0')}
-                      </span>
-                      <span className="truncate text-[15px]">{track.name}</span>
-                      <span className="font-mono text-xs tabular-nums text-muted">
-                        {formatDuration(track.durationMs)}
-                      </span>
-                      <ChevronDown
-                        aria-hidden="true"
-                        className="size-4 translate-y-[3px] self-start text-muted transition-transform duration-150 ease-out-liner group-open:rotate-180"
-                      />
-                    </summary>
-                    <div className="pb-4 pl-[44px]">
-                      <a
-                        href={geniusSearchUrl(artist, track.name)}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1 text-[13px] font-medium text-subdued underline-offset-4 transition-colors duration-150 ease-out-liner hover:text-foreground hover:underline"
-                      >
-                        Ver la letra en Genius
-                        <ArrowUpRight aria-hidden="true" className="size-4" />
-                      </a>
-                    </div>
-                  </details>
-                </li>
-              ))}
-          </ol>
-        </div>
-      ))}
+      <div className="min-h-0 overflow-y-auto overscroll-contain">
+        {discs.map((disc) => (
+          <div key={disc}>
+            {discs.length > 1 && (
+              <p className="mt-6 font-mono text-xs text-muted">Disco {disc}</p>
+            )}
+            <ol className="mt-3 border-t border-border">
+              {tracks
+                .filter((t) => t.disc === disc)
+                .map((track) => (
+                  <li key={track.id} className="border-b border-border">
+                    <details className="group">
+                      <summary className="grid cursor-pointer list-none grid-cols-[32px_minmax(0,1fr)_auto_16px] items-baseline gap-3 py-3 transition-colors duration-150 ease-out-liner hover:text-sello focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background [&::-webkit-details-marker]:hidden">
+                        <span className="font-mono text-xs tabular-nums text-muted">
+                          {String(track.n).padStart(2, '0')}
+                        </span>
+                        <span className="truncate text-[15px]">
+                          {track.name}
+                        </span>
+                        <span className="font-mono text-xs tabular-nums text-muted">
+                          {formatDuration(track.durationMs)}
+                        </span>
+                        <ChevronDown
+                          aria-hidden="true"
+                          className="size-4 translate-y-[3px] self-start text-muted transition-transform duration-150 ease-out-liner group-open:rotate-180"
+                        />
+                      </summary>
+                      <div className="pb-4 pl-[44px]">
+                        <a
+                          href={geniusSearchUrl(artist, track.name)}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 text-[13px] font-medium text-subdued underline-offset-4 transition-colors duration-150 ease-out-liner hover:text-foreground hover:underline"
+                        >
+                          Ver la letra en Genius
+                          <ArrowUpRight aria-hidden="true" className="size-4" />
+                        </a>
+                      </div>
+                    </details>
+                  </li>
+                ))}
+            </ol>
+          </div>
+        ))}
+      </div>
     </div>
   )
 }
