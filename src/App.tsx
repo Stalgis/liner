@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { LogOut } from 'lucide-react'
 import Landing from './screen/Landing'
 import Login from './screen/Login'
-import { Profile, DailyDiscovery, ConnectSpotify } from './components'
+import { Profile, DailyDiscovery, ConnectSpotify, Logo } from './components'
 import { useAuth, useSpotifyAuth } from './hooks'
 import { Button } from '@/components/ui/button'
 
@@ -46,7 +46,7 @@ function App() {
   return (
     <div className="min-h-screen">
       <header className="flex items-center justify-between gap-4 border-b border-border px-6 py-4">
-        <span className="text-lg font-bold">Liner</span>
+        <Logo size={20} />
         <div className="flex items-center gap-3">
           <span className="hidden text-sm text-subdued sm:inline">
             {auth.session.user.email}

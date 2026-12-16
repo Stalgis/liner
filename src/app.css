@@ -20,8 +20,12 @@
   /* borders */
   --color-line: #2A2A2A;
 
+  /* Liner: el rojo tinta de la etiqueta del vinilo (logo y acento) */
+  --color-sello: #B8321F;
+
   /* font + radios */
   --font-sans: "Montserrat", system-ui, sans-serif;
+  --font-serif: "Newsreader", Georgia, serif;
   --radius-pill: 500px;
 
   /* Tokens semánticos de shadcn, mapeados a tu marca.
@@ -66,4 +70,10 @@
   p {
     color: var(--color-subdued);
   }
+}
+
+/* Recorta la caja del texto a la altura de las mayúsculas, para centrarlo
+   ópticamente contra un ícono (lo usa el logo). */
+@utility trim-cap {
+  text-box: trim-both cap alphabetic;
 }
