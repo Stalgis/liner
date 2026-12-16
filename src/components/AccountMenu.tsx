@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowLeftRight, ChevronDown, LogOut, Unplug } from 'lucide-react'
+import { ArrowLeftRight, ChevronDown, Heart, LogOut, Unplug } from 'lucide-react'
 import type { SpotifyUser } from '../types'
 import { switchAccount } from '../lib'
 import { cn } from '@/lib/utils'
@@ -12,6 +12,8 @@ import { cn } from '@/lib/utils'
 interface AccountMenuProps {
   email: string
   spotifyUser: SpotifyUser | null
+  // Sin esto (ej. ya está en la pantalla de Gustos) no aparece la opción.
+  onEditGustos?: () => void
   onDisconnectSpotify: () => void
   onSignOut: () => void
 }
@@ -19,6 +21,7 @@ interface AccountMenuProps {
 export function AccountMenu({
   email,
   spotifyUser,
+  onEditGustos,
   onDisconnectSpotify,
   onSignOut,
 }: AccountMenuProps) {
@@ -89,6 +92,17 @@ export function AccountMenu({
           </p>
         </div>
         <div className="my-1 h-px bg-border" />
+        {onEditGustos && (
+          <MenuItem
+            onClick={() => {
+              setOpen(false)
+              onEditGustos()
+            }}
+            icon={Heart}
+          >
+            Mis Gustos
+          </MenuItem>
+        )}
         {spotifyUser && (
           <>
             <MenuItem onClick={switchAccount} icon={ArrowLeftRight}>

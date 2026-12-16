@@ -45,6 +45,63 @@ export const LINER_NOTES = {
   listenFor: 'Qué escuchar.',
 }
 
+// --- Login de Liner (Supabase Auth) ----------------------------------------
+// Como el proyecto real: tokens firmados con ES256 y la clave pública
+// publicada en /auth/v1/.well-known/jwks.json. Los tests firman sus propios
+// tokens con esta clave; un token firmado con OTRA clave es como uno de otro
+// proyecto o inventado.
+const ES256 = { name: 'ECDSA', namedCurve: 'P-256' }
+const LINER_KID = 'liner-test-key'
+const linerKeys = await crypto.subtle.generateKey(ES256, true, ['sign', 'verify'])
+const strangerKeys = await crypto.subtle.generateKey(ES256, true, ['sign', 'verify'])
+const linerJwk = {
+  ...(await crypto.subtle.exportKey('jwk', linerKeys.publicKey)),
+  kid: LINER_KID,
+  alg: 'ES256',
+  use: 'sig',
+}
+
+const base64url = (data) =>
+  Buffer.from(typeof data === 'string' ? data : new Uint8Array(data)).toString('base64url')
+
+// Token de sesión de Liner para `userId` (el `sub`, como el id de auth.users).
+// options.expired: vencido hace una hora. options.forged: firmado con otra
+// clave (de otro proyecto, o inventado).
+export async function linerTokenFor(userId, { expired = false, forged = false } = {}) {
+  const now = Math.floor(Date.now() / 1000)
+  const header = base64url(JSON.stringify({ alg: 'ES256', typ: 'JWT', kid: LINER_KID }))
+  const payload = base64url(
+    JSON.stringify({
+      sub: userId,
+      aud: 'authenticated',
+      role: 'authenticated',
+      iss: `${FAKE_SUPABASE_URL}/auth/v1`,
+      iat: now - 60,
+      exp: expired ? now - 3600 : now + 3600,
+    }),
+  )
+  const key = (forged ? strangerKeys : linerKeys).privateKey
+  const signature = await crypto.subtle.sign(
+    { name: 'ECDSA', hash: 'SHA-256' },
+    key,
+    new TextEncoder().encode(`${header}.${payload}`),
+  )
+  return `${header}.${payload}.${base64url(signature)}`
+}
+
+// El token que entrega el Spotify falso a la app (Client Credentials).
+const APP_TOKEN = 'app-token'
+
+// Un artista con la forma que devuelve la búsqueda de Spotify.
+export function spotifyArtist({ id, name, image = true }) {
+  return {
+    id,
+    name,
+    images: image ? [{ url: `https://img.example/${id}.jpg` }] : [],
+    external_urls: { spotify: `https://open.spotify.com/artist/${id}` },
+  }
+}
+
 const json = (body, status = 200) =>
   new Response(JSON.stringify(body), {
     status,
@@ -81,6 +138,20 @@ export function installFakeNetwork() {
       // Artistas buscados, en orden.
       searches: [],
     },
+    // Spotify con las credenciales de la APP (Client Credentials), sin
+    // ningún usuario: lo usa la búsqueda de Gustos.
+    spotifyApp: {
+      // Pedidos de token: { clientId, clientSecret }, en orden.
+      tokenRequests: [],
+      // Código de estado del pedido de token (200 = credenciales válidas).
+      tokenStatus: 200,
+      // Resultados de la búsqueda por tipo, tal como los devuelve Spotify.
+      results: { artist: [], album: [] },
+      // Búsquedas recibidas: { q, type, limit }, en orden.
+      searches: [],
+      // Código de estado de las búsquedas (200 = normal).
+      status: 200,
+    },
     supabase: {
       // La tabla `generaciones`: { id, usuario, resultado }. Todas cuentan
       // como "de hoy" (el corte por día UTC lo prueba la migración en SQL).
@@ -89,6 +160,11 @@ export function installFakeNetwork() {
       unreachable: false,
       // Parámetros de cada llamada a empezar_generacion, en orden.
       rpcCalls: [],
+      // La tabla `descubrimientos` (la Discoteca), con sus columnas reales.
+      discoteca: [],
+      // Si es true, Supabase responde a todo menos a las claves públicas
+      // (JWKS): el login se puede verificar pero la base no anda.
+      dbUnreachable: false,
     },
   }
 
@@ -143,6 +219,36 @@ export function installFakeNetwork() {
         : json({ error: { status: 401, message: 'Invalid access token' } }, 401)
     }
 
+    // Token de la app: POST /api/token con grant_type=client_credentials y
+    // las credenciales en Basic auth.
+    if (url.hostname === 'accounts.spotify.com' && url.pathname === '/api/token') {
+      const basic = new Headers(init.headers).get('authorization') ?? ''
+      const [clientId, clientSecret] = Buffer.from(basic.replace(/^Basic /, ''), 'base64')
+        .toString()
+        .split(':')
+      network.spotifyApp.tokenRequests.push({ clientId, clientSecret })
+      const grant = new URLSearchParams(String(init.body)).get('grant_type')
+      if (network.spotifyApp.tokenStatus !== 200 || grant !== 'client_credentials') {
+        return json({ error: 'invalid_client' }, network.spotifyApp.tokenStatus)
+      }
+      return json({ access_token: APP_TOKEN, token_type: 'Bearer', expires_in: 3600 })
+    }
+
+    // Búsqueda con el token de la APP (Gustos): artistas o álbumes por texto.
+    const auth = new Headers(init.headers).get('authorization')
+    if (url.hostname === 'api.spotify.com' && auth === `Bearer ${APP_TOKEN}`) {
+      const type = url.searchParams.get('type')
+      network.spotifyApp.searches.push({
+        q: url.searchParams.get('q'),
+        type,
+        limit: Number(url.searchParams.get('limit')),
+      })
+      if (network.spotifyApp.status !== 200) {
+        return json({ error: { status: network.spotifyApp.status } }, network.spotifyApp.status)
+      }
+      return json({ [`${type}s`]: { items: network.spotifyApp.results[type] ?? [] } })
+    }
+
     if (url.hostname === 'api.spotify.com') {
       if (network.spotify.unreachable) throw new TypeError('fetch failed')
       const artist = /artist:"(.*)"/.exec(url.searchParams.get('q'))?.[1]
@@ -155,7 +261,34 @@ export function installFakeNetwork() {
 
     if (url.origin === FAKE_SUPABASE_URL) {
       if (network.supabase.unreachable) throw new TypeError('fetch failed')
-      const { rows } = network.supabase
+
+      if (url.pathname === '/auth/v1/.well-known/jwks.json') {
+        return json({ keys: [linerJwk] })
+      }
+
+      if (network.supabase.dbUnreachable) throw new TypeError('fetch failed')
+      const { rows, discoteca } = network.supabase
+
+      // SELECT … FROM descubrimientos WHERE usuario = … [AND fecha = …]
+      if (url.pathname === '/rest/v1/descubrimientos' && (init.method ?? 'GET') === 'GET') {
+        const eq = (name) => url.searchParams.get(name)?.replace(/^eq\./, '')
+        const usuario = eq('usuario')
+        const fecha = eq('fecha')
+        const found = discoteca
+          .filter((r) => r.usuario === usuario && (!fecha || r.fecha === fecha))
+          .sort((a, b) => b.fecha.localeCompare(a.fecha))
+        return json(found)
+      }
+
+      // INSERT INTO descubrimientos … ON CONFLICT (usuario, fecha) DO NOTHING
+      if (url.pathname === '/rest/v1/descubrimientos' && init.method === 'POST') {
+        const body = JSON.parse(init.body)
+        for (const row of Array.isArray(body) ? body : [body]) {
+          const taken = discoteca.some((r) => r.usuario === row.usuario && r.fecha === row.fecha)
+          if (!taken) discoteca.push(row)
+        }
+        return new Response(null, { status: 201 })
+      }
 
       // Misma lógica que la función SQL empezar_generacion (ver la migración).
       if (url.pathname === '/rest/v1/rpc/empezar_generacion') {

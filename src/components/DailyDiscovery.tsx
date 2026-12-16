@@ -11,6 +11,7 @@ import {
   localDate,
   saveDaily,
 } from '../lib'
+import { supabase } from '../lib/supabase'
 import type { DailyPick } from '../types'
 import { Button } from '@/components/ui/button'
 import { Sleeve } from './Sleeve'
@@ -96,6 +97,9 @@ function DailyDiscovery({ userId }: DailyDiscoveryProps) {
       try {
         const token = getToken()
         if (!token) throw new Error('Tu sesión expiró, volvé a entrar.')
+        // La sesión de Liner: el backend saca de ahí quién sos.
+        const { data: auth } = await supabase.auth.getSession()
+        if (!auth.session) throw new Error('Tu sesión de Liner expiró. Volvé a entrar.')
 
         const taste = await fetchTaste(token)
         if (taste.topArtists.length === 0 && taste.topTracks.length === 0) {
@@ -108,12 +112,14 @@ function DailyDiscovery({ userId }: DailyDiscoveryProps) {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            // El backend usa el token para confirmar que el álbum esté en Spotify.
-            Authorization: `Bearer ${token}`,
+            // Quién sos: tu sesión de Liner (el backend verifica la firma).
+            Authorization: `Bearer ${auth.session.access_token}`,
+            // Tu Spotify conectado: con él se buscan los discos reales.
+            'X-Spotify-Token': token,
           },
           // history: lo ya propuesto en este navegador, para que el backend
           // no lo repita aunque haya perdido su memoria. El usuario no va en
-          // el body: el backend lo saca del token de Spotify.
+          // el body: el backend lo saca de la sesión de Liner.
           body: JSON.stringify({
             date,
             history: loadHistory(userId),

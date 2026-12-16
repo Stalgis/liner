@@ -1,5 +1,5 @@
 // Tests del Descubrimiento del día, de punta a punta a través de
-// generateDaily(input, spotifyToken). Claude y Spotify son falsos (ver
+// generateDaily(input, { linerToken, spotifyToken }). Claude y Spotify son falsos (ver
 // test-support/fake-network.js): no hay red, ni API keys, ni costo.
 import { beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -7,6 +7,7 @@ import {
   installFakeNetwork,
   spotifyAlbum,
   tokenFor,
+  linerTokenFor,
   FAKE_SUPABASE_URL,
   LINER_NOTES,
 } from './test-support/fake-network.js'
@@ -42,6 +43,8 @@ beforeEach(() => {
   network.supabase.rows = []
   network.supabase.rpcCalls = []
   network.supabase.unreachable = false
+  network.supabase.dbUnreachable = false
+  network.supabase.discoteca = []
 })
 
 // Pedido base (lo que manda el navegador; el usuario NO va en el body).
@@ -55,11 +58,15 @@ function dailyRequest(overrides = {}) {
   }
 }
 
-// Pide el Descubrimiento del día como `userId` (el usuario sale del token).
-// Cada test usa su propio userId: el cache y el historial del módulo viven en
-// memoria y se comparten entre tests.
-function askDaily(userId, overrides = {}) {
-  return generateDaily(dailyRequest(overrides), tokenFor(userId))
+// Pide el Descubrimiento del día como el usuario de Liner `userId` (sale del
+// token de Liner). Por defecto su Spotify conectado tiene el mismo id;
+// `spotifyUser` lo cambia. Cada test usa su propio userId: el cache y el
+// historial del módulo viven en memoria y se comparten entre tests.
+async function askDaily(userId, overrides = {}, { spotifyUser = userId } = {}) {
+  return generateDaily(dailyRequest(overrides), {
+    linerToken: await linerTokenFor(userId),
+    spotifyToken: tokenFor(spotifyUser),
+  })
 }
 
 test('el Descubrimiento del día es un Álbum disponible: datos de Spotify, Liner notes de Claude', async () => {
@@ -293,8 +300,8 @@ test('si ningún candidato tiene discos en Spotify, es un 422 y no se pagan Line
 test('sin token de Spotify es un 401 antes de llamar a Claude', async () => {
   useVashti()
 
-  const { status, claudeCalls } = await countClaudeCalls(() =>
-    generateDaily(dailyRequest(), null),
+  const { status, claudeCalls } = await countClaudeCalls(async () =>
+    generateDaily(dailyRequest(), { linerToken: await linerTokenFor('no-spotify') }),
   )
 
   assert.equal(status, 401)
@@ -327,11 +334,14 @@ test('las dos llamadas a Claude usan Opus 4.8 con effort low', async () => {
 
 // --- Seguridad: nadie gasta créditos ni toca el Descubrimiento del día ajeno ---
 
-test('un token inventado es un 401 sin llamar a Claude', async () => {
+test('un token de Spotify inventado es un 401 sin llamar a Claude', async () => {
   useVashti()
 
-  const { status, claudeCalls } = await countClaudeCalls(() =>
-    generateDaily(dailyRequest(), 'x'),
+  const { status, claudeCalls } = await countClaudeCalls(async () =>
+    generateDaily(dailyRequest(), {
+      linerToken: await linerTokenFor('fake-spotify'),
+      spotifyToken: 'x',
+    }),
   )
 
   assert.equal(status, 401)
@@ -362,7 +372,7 @@ test('el userId del body se ignora: no se puede leer ni escribir el Descubrimien
   assert.equal(attack.status, 200)
 
   // Sin token, pedir "como la víctima" no devuelve nada del cache.
-  const peek = await generateDaily(dailyRequest({ userId: 'victim' }), null)
+  const peek = await generateDaily(dailyRequest({ userId: 'victim' }), {})
   assert.equal(peek.status, 401)
   assert.equal(peek.body.daily, undefined)
 
@@ -530,5 +540,168 @@ test('si Supabase no responde, es un 503 sin llamar a Claude', async (t) => {
 
   assert.equal(status, 503)
   assert.equal(body.error, 'No pudimos generar tu descubrimiento ahora. Probá en un rato.')
+  assert.equal(claudeCalls, 0)
+})
+
+// --- Login de Liner (#7): el usuario sale del token de Liner ---------------
+
+test('sin token de Liner es un 401 sin llamar a Claude', async () => {
+  useVashti()
+
+  const { status, body, claudeCalls } = await countClaudeCalls(() =>
+    generateDaily(dailyRequest(), { spotifyToken: tokenFor('no-liner') }),
+  )
+
+  assert.equal(status, 401)
+  assert.equal(body.error, 'Tu sesión de Liner expiró. Volvé a entrar.')
+  assert.equal(claudeCalls, 0)
+})
+
+test('un token de Liner vencido, inventado o de otro proyecto es un 401 sin llamar a Claude', async () => {
+  useVashti()
+  for (const linerToken of [
+    await linerTokenFor('expired', { expired: true }),
+    await linerTokenFor('forged', { forged: true }),
+    'no.es.un-jwt',
+  ]) {
+    const { status, claudeCalls } = await countClaudeCalls(() =>
+      generateDaily(dailyRequest(), { linerToken, spotifyToken: tokenFor('forged') }),
+    )
+    assert.equal(status, 401)
+    assert.equal(claudeCalls, 0)
+  }
+})
+
+test('si no se puede verificar el login (Supabase no responde), es un 503 sin llamar a Claude', async (t) => {
+  useVashti()
+  network.supabase.unreachable = true
+  t.mock.method(console, 'error', () => {})
+
+  const { status, claudeCalls } = await countClaudeCalls(() => askDaily('jwks-down'))
+
+  assert.equal(status, 503)
+  assert.equal(claudeCalls, 0)
+})
+
+test('las Generaciones se anotan a nombre del usuario de Liner, no de su cuenta de Spotify', async () => {
+  useVashti()
+
+  await askDaily('liner-user', {}, { spotifyUser: 'spotify-user' })
+
+  assert.deepEqual(
+    network.supabase.rows.map((r) => r.usuario),
+    ['liner-user'],
+  )
+})
+
+test('dos usuarios de Liner con la misma cuenta de Spotify tienen cada uno su Descubrimiento del día', async () => {
+  useVashti('diamond')
+  await askDaily('shared-a', {}, { spotifyUser: 'shared-spotify' })
+
+  useVashti('lookaftering')
+  const { body } = await askDaily('shared-b', {}, { spotifyUser: 'shared-spotify' })
+
+  assert.equal(body.cached, false)
+  assert.equal(body.daily.album, 'Lookaftering')
+})
+
+// --- La Discoteca (#7): cada Descubrimiento del día queda guardado ----------
+
+test('un Descubrimiento del día nuevo queda guardado en la Discoteca del usuario', async () => {
+  useVashti()
+
+  await askDaily('saves')
+
+  assert.deepEqual(network.supabase.discoteca, [
+    {
+      usuario: 'saves',
+      fecha: TODAY,
+      album: 'Just Another Diamond Day',
+      artista: 'Vashti Bunyan',
+      anio: LINER_NOTES.year,
+      genero: LINER_NOTES.genre,
+      spotify_album_id: 'diamond',
+      cover_url: 'https://img.example/diamond.jpg',
+      spotify_url: 'https://open.spotify.com/album/diamond',
+      liner_notes: {
+        hook: LINER_NOTES.hook,
+        artistStory: LINER_NOTES.artistStory,
+        albumMoment: LINER_NOTES.albumMoment,
+        worldContext: LINER_NOTES.worldContext,
+        whyYou: LINER_NOTES.whyYou,
+        listenFor: LINER_NOTES.listenFor,
+      },
+    },
+  ])
+})
+
+test('si el de hoy ya está en la Discoteca, se devuelve sin llamar a Claude ni contar una Generación', async () => {
+  // Lo generó otra instancia del server (o antes de un reinicio): este
+  // proceso no lo tiene en memoria, pero está guardado.
+  network.supabase.discoteca.push({
+    usuario: 'stored',
+    fecha: TODAY,
+    album: 'Pink Moon',
+    artista: 'Nick Drake',
+    anio: '1972',
+    genero: 'folk',
+    spotify_album_id: 'pink-moon',
+    cover_url: 'https://img.example/pink-moon.jpg',
+    spotify_url: 'https://open.spotify.com/album/pink-moon',
+    liner_notes: { ...LINER_NOTES, year: undefined, genre: undefined },
+  })
+  useVashti()
+
+  const { status, body, claudeCalls } = await countClaudeCalls(() => askDaily('stored'))
+
+  assert.equal(status, 200)
+  assert.equal(claudeCalls, 0)
+  assert.equal(network.supabase.rows.length, 0)
+  assert.equal(body.cached, true)
+  assert.deepEqual(body.daily, {
+    album: 'Pink Moon',
+    artist: 'Nick Drake',
+    year: '1972',
+    genre: 'folk',
+    hook: LINER_NOTES.hook,
+    artistStory: LINER_NOTES.artistStory,
+    albumMoment: LINER_NOTES.albumMoment,
+    worldContext: LINER_NOTES.worldContext,
+    whyYou: LINER_NOTES.whyYou,
+    listenFor: LINER_NOTES.listenFor,
+    coverUrl: 'https://img.example/pink-moon.jpg',
+    spotifyUrl: 'https://open.spotify.com/album/pink-moon',
+  })
+})
+
+test('lo que ya está en la Discoteca no se vuelve a proponer, aunque el server no lo recuerde', async () => {
+  network.supabase.discoteca.push({
+    usuario: 'discoteca-history',
+    fecha: dayFromToday(-1),
+    album: 'Just Another Diamond Day',
+    artista: 'Vashti Bunyan',
+    anio: '1970',
+    genero: 'folk',
+    spotify_album_id: 'diamond',
+    cover_url: 'c',
+    spotify_url: 's',
+    liner_notes: {},
+  })
+  useVashti('lookaftering')
+
+  const { body } = await askDaily('discoteca-history')
+
+  assert.equal(body.daily.album, 'Lookaftering')
+  assert.ok(!albumListSentToClaude().some((line) => line.includes('Just Another Diamond Day')))
+})
+
+test('si la Discoteca no responde, es un 503 sin llamar a Claude', async (t) => {
+  useVashti()
+  network.supabase.dbUnreachable = true
+  t.mock.method(console, 'error', () => {})
+
+  const { status, claudeCalls } = await countClaudeCalls(() => askDaily('db-down'))
+
+  assert.equal(status, 503)
   assert.equal(claudeCalls, 0)
 })
