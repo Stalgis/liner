@@ -91,3 +91,35 @@
 @utility trim-cap {
   text-box: trim-both cap alphabetic;
 }
+
+/* El vinilo que asoma del sobre (Sleeve): surcos finos y un brillo apenas
+   más claro, todo dentro del mismo negro. */
+@utility vinyl {
+  background:
+    conic-gradient(
+      from 30deg,
+      transparent 0deg,
+      rgb(255 255 255 / 0.07) 40deg,
+      transparent 80deg,
+      transparent 180deg,
+      rgb(255 255 255 / 0.05) 220deg,
+      transparent 260deg
+    ),
+    repeating-radial-gradient(circle at center, #151412 0 1px, #1e1d1a 1px 3px);
+  box-shadow: 0 8px 24px -10px rgb(27 26 23 / 0.4);
+}
+
+/* Al cargar, el vinilo sale un poco del sobre. Solo transform. */
+@keyframes vinyl-out {
+  from {
+    transform: translateX(-16%);
+  }
+}
+
+@utility vinyl-out {
+  animation: vinyl-out 700ms var(--ease-out-liner) 150ms both;
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
