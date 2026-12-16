@@ -109,6 +109,23 @@
   box-shadow: 0 8px 24px -10px rgb(27 26 23 / 0.4);
 }
 
+/* La entrada de la landing: el contenido sube apenas y aparece.
+   Usar con un retraso escalonado (style animationDelay). */
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@utility rise-in {
+  animation: rise-in 500ms var(--ease-out-liner) both;
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
 /* Al cargar, el vinilo sale un poco del sobre. Solo transform. */
 @keyframes vinyl-out {
   from {
