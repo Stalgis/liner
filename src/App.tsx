@@ -4,6 +4,9 @@ import Landing from './screen/Landing'
 import Login from './screen/Login'
 import Gustos from './screen/Gustos'
 import { AccountMenu, DailyDiscovery, ConnectSpotify, Logo } from './components'
+import { Counter } from './scene/Counter'
+import { DevScene } from './scene/DevScene'
+import { devSceneCase } from './scene/devScenario'
 import { useAuth, useGustos, useSpotifyAuth } from './hooks'
 import { MIN_GUSTOS } from './lib/gustos'
 
@@ -14,6 +17,10 @@ function App() {
   const auth = useAuth()
   const spotify = useSpotifyAuth()
   const [wantsLogin, setWantsLogin] = useState(false)
+
+  // Datos de prueba aislados (solo en desarrollo): ?escena=lenta, etc.
+  const devCase = import.meta.env.DEV ? devSceneCase() : null
+  if (devCase) return <DevScene scenario={devCase} />
 
   // 1. Mientras resolvemos las sesiones.
   if (auth.loading || spotify.loading) return <Loading />
@@ -58,9 +65,9 @@ function Home({ session, spotify, onSignOut }: HomeProps) {
   const needsGustos = gustos.gustos.length < MIN_GUSTOS
 
   return (
-    <div className="min-h-screen">
-      <header className="border-b border-border">
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-6 lg:px-8">
+    <Counter lightX="26%" lightY="300px">
+      <header>
+        <div className="mx-auto flex h-16 max-w-[1280px] items-center justify-between gap-4 px-5 sm:px-8">
           <Logo size={20} />
           <AccountMenu
             email={session.user.email ?? ''}
@@ -73,25 +80,29 @@ function Home({ session, spotify, onSignOut }: HomeProps) {
           />
         </div>
       </header>
-      <main className="mx-auto max-w-6xl px-6 pb-24 pt-10 lg:px-8 lg:pt-12">
+      <main className="mx-auto w-full max-w-[1280px] flex-1 px-5 pb-20 pt-8 sm:px-8 lg:pt-10">
         {needsGustos || editingGustos ? (
           <Gustos state={gustos} onDone={() => setEditingGustos(false)} />
         ) : spotify.user ? (
           // Por ahora el Descubrimiento del día sale del Spotify conectado;
           // que salga de los Gustos es el paso siguiente de #7.
-          <DailyDiscovery userId={session.user.id} />
+          <DailyDiscovery key={session.user.id} userId={session.user.id} />
         ) : (
           <ConnectSpotify />
         )}
       </main>
-    </div>
+    </Counter>
   )
 }
 
+// Mientras se verifica la sesión: discreto, sin batea (esa es para el disco).
 function Loading() {
   return (
-    <div className="flex min-h-screen items-center justify-center">
-      <p className="text-subdued">Cargando…</p>
+    <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-sombra">
+      <Logo size={20} />
+      <p role="status" className="text-[15px] text-muted">
+        Cargando…
+      </p>
     </div>
   )
 }

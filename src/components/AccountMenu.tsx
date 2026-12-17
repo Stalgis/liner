@@ -54,7 +54,7 @@ export function AccountMenu({
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
-        className="flex h-9 items-center gap-2 rounded-lg pl-1 pr-2 text-sm text-subdued transition-colors duration-150 hover:bg-elevated hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="flex h-11 items-center gap-2 rounded-lg pl-1.5 pr-2 text-sm text-subdued transition-colors duration-150 hover:bg-elevated hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         {avatar ? (
           <img src={avatar} alt="" className="size-7 rounded-full object-cover" />
@@ -70,7 +70,7 @@ export function AccountMenu({
       <div
         role="menu"
         className={cn(
-          'absolute right-0 top-full z-20 mt-2 w-64 rounded-xl border border-border bg-surface p-1 shadow-[0_12px_32px_-12px_rgb(27_26_23/0.25)] transition-[opacity,transform] duration-150 ease-out-liner',
+          'absolute right-0 top-full z-20 mt-2 w-64 rounded-xl border border-border bg-surface p-1 shadow-[0_16px_40px_-12px_rgb(0_0_0/0.7)] transition-[opacity,transform] duration-150 ease-out-liner',
           open
             ? 'translate-y-0 opacity-100'
             : 'pointer-events-none -translate-y-1 opacity-0',
@@ -136,7 +136,7 @@ function MenuItem({
       type="button"
       role="menuitem"
       onClick={onClick}
-      className="flex h-9 w-full items-center gap-2.5 rounded-lg px-3 text-left text-sm text-foreground transition-colors duration-150 hover:bg-elevated focus-visible:bg-elevated focus-visible:outline-none"
+      className="flex h-11 w-full items-center gap-2.5 rounded-lg px-3 text-left text-sm text-foreground transition-colors duration-150 hover:bg-elevated focus-visible:bg-elevated focus-visible:outline-none"
     >
       <Icon className="size-4 text-muted" strokeWidth={1.5} />
       {children}

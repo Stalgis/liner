@@ -1,67 +1,110 @@
 @import "tailwindcss";
 
-/* Liner sale del dorso impreso de un disco: papel, tinta y un solo color,
-   el rojo de la etiqueta del vinilo. El color fuerte de cada pantalla lo
-   pone la tapa del disco, no la interfaz. */
+/* Liner es una disquería al anochecer: madera de nogal bajo una lámpara,
+   discos en penumbra al fondo, y el papel de las notas que sale del sobre.
+   Dos contextos de color, cada uno con sus pares de texto y fondo medidos
+   (todos pasan 4.5:1):
+   - ambiente: la sala oscura y la mesa (lo de por defecto);
+   - papel (.paper): lo que viene impreso, como la hoja de la nota.
+   El color fuerte lo pone la tapa del disco. */
 @theme {
-  /* Papel: superficies de más hundida a más levantada */
-  --color-base: #F7F5F0;      /* fondo de toda la app */
-  --color-surface: #FDFCFA;   /* cards y paneles apoyados sobre el papel */
-  --color-elevated: #EEEBE4;  /* hover, skeletons, superficies hundidas */
+  /* Materiales de la escena */
+  --color-sombra: #16110F;   /* la sala, fuera de la luz */
+  --color-nogal: #482C20;    /* la mesa */
+  --color-madera: #855333;   /* la mesa bajo la lámpara */
+  --color-alfombra: #6B292B; /* la alfombra que asoma */
+  --color-ambar: #EAB676;    /* la luz de la lámpara */
+  --color-papel: #F2E5CB;    /* la hoja de la nota */
+  --color-tinta: #281D17;    /* lo impreso sobre el papel */
 
-  /* Tinta: tres roles de texto (todos pasan 4.5:1 sobre el papel) */
-  --color-text: #1B1A17;      /* principal */
-  --color-subdued: #57524A;   /* secundario */
-  --color-muted: #6E695F;     /* metadata, ayudas */
+  /* Superficies del ambiente, de más hundida a más levantada */
+  --color-base: #16110F;
+  --color-surface: #2A1C15;  /* menús y paneles sobre la sala */
+  --color-elevated: #3A2820; /* hover y superficies hundidas */
 
-  /* Líneas: la misma tinta muy diluida */
-  --color-line: rgb(27 26 23 / 0.1);
+  /* Texto del ambiente: tres roles */
+  --color-text: #F2E5CB;
+  --color-subdued: #C9B79C;
+  --color-muted: #A8957C;    /* 5.7:1 sobre surface, 7:1 sobre sombra */
 
-  /* El único acento: rojo tinta de la etiqueta del vinilo.
-     Logo, foco, selección y el detalle que importa. Nunca superficies. */
+  --color-line: rgb(242 229 203 / 0.12);
+
+  /* El rojo del sello: la etiqueta del vinilo y la marca de Liner.
+     Sobre el ambiente, como texto, se usa la versión clara. */
   --color-sello: #B8321F;
-  --color-sello-ink: #A12B1A; /* el mismo rojo, un poco más oscuro, para hover */
+  --color-sello-ink: #A12B1A;
+  --color-sello-claro: #E0705C;
 
-  /* Spotify es una fuente más: su verde solo marca sus links, como un punto
-     chico, nunca como texto (sobre el papel no llega al contraste). */
+  /* Spotify: su verde solo marca sus links, como un punto. */
   --color-spotify: #1DB954;
 
   /* Tipografía */
-  --font-sans: "Instrument Sans", system-ui, sans-serif;  /* interfaz */
-  --font-serif: "Newsreader", Georgia, serif;             /* títulos y Liner notes */
-  --font-mono: "IBM Plex Mono", ui-monospace, monospace;  /* metadata y catálogo */
+  --font-sans: "Instrument Sans", system-ui, sans-serif;  /* acciones */
+  --font-serif: "Newsreader", Georgia, serif;             /* títulos y relato */
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;  /* catálogo, año, duración */
 
-  /* Movimiento: una sola curva y pocas duraciones */
+  /* Movimiento: una sola curva para la interfaz */
   --ease-out-liner: cubic-bezier(0.22, 1, 0.36, 1);
 
-  /* Tokens semánticos de shadcn, mapeados a Liner.
-     Los componentes de ui/ usan estos nombres (primary, card, border...). */
-  --color-background: var(--color-base);
-  --color-foreground: var(--color-text);
-  --color-card: var(--color-surface);
-  --color-card-foreground: var(--color-text);
-  --color-popover: var(--color-surface);
-  --color-popover-foreground: var(--color-text);
-  /* La acción principal es tinta sobre papel; el rojo queda para el logo */
-  --color-primary: var(--color-text);
-  --color-primary-foreground: var(--color-base);
-  --color-secondary: var(--color-elevated);
-  --color-secondary-foreground: var(--color-text);
-  --color-muted-foreground: var(--color-muted);
-  --color-accent: var(--color-elevated);
-  --color-accent-foreground: var(--color-text);
-  --color-destructive: #B42318;
-  --color-destructive-foreground: #FFFFFF;
-  --color-border: var(--color-line);
-  --color-input: rgb(27 26 23 / 0.18);
-  --color-ring: var(--color-sello);
+  /* Tokens semánticos de shadcn (ui/), en el ambiente.
+     .paper los redefine para lo impreso. */
+  --color-background: #16110F;
+  --color-foreground: #F2E5CB;
+  --color-card: #2A1C15;
+  --color-card-foreground: #F2E5CB;
+  --color-popover: #2A1C15;
+  --color-popover-foreground: #F2E5CB;
+  /* La acción principal es la luz de la lámpara: ámbar con tinta */
+  --color-primary: #EAB676;
+  --color-primary-foreground: #281D17;
+  --color-secondary: #3A2820;
+  --color-secondary-foreground: #F2E5CB;
+  --color-muted-foreground: #A8957C;
+  --color-accent: #3A2820;
+  --color-accent-foreground: #F2E5CB;
+  --color-destructive: #E0705C;
+  --color-destructive-foreground: #16110F;
+  --color-border: rgb(242 229 203 / 0.12);
+  --color-input: rgb(242 229 203 / 0.24);
+  --color-ring: #EAB676;
 }
 
-/* Estilos por defecto para toda la app.
-   @theme define los tokens; @layer base los APLICA al body. */
+/* Lo impreso: la hoja de la nota, el formulario, el dorso de la funda.
+   Redefine los mismos tokens, así los componentes no cambian. */
+@utility paper {
+  --color-base: #F2E5CB;
+  --color-surface: #F7EEDB;
+  --color-elevated: #E8D8B9;
+  --color-text: #281D17;
+  --color-subdued: #5A4636;  /* 7.1:1 */
+  --color-muted: #6B5643;    /* 5.5:1 */
+  --color-line: rgb(40 29 23 / 0.14);
+  --color-background: #F2E5CB;
+  --color-foreground: #281D17;
+  --color-card: #F7EEDB;
+  --color-card-foreground: #281D17;
+  --color-popover: #F7EEDB;
+  --color-popover-foreground: #281D17;
+  /* Sobre el papel, la acción principal es tinta */
+  --color-primary: #281D17;
+  --color-primary-foreground: #F2E5CB;
+  --color-secondary: #E8D8B9;
+  --color-secondary-foreground: #281D17;
+  --color-muted-foreground: #6B5643;
+  --color-accent: #E8D8B9;
+  --color-accent-foreground: #281D17;
+  --color-destructive: #A12B1A;
+  --color-destructive-foreground: #F2E5CB;
+  --color-border: rgb(40 29 23 / 0.14);
+  --color-input: rgb(40 29 23 / 0.28);
+  --color-ring: #B8321F;
+  background-color: #F2E5CB;
+  color: #281D17;
+}
+
 @layer base {
   body {
-    background-color: var(--color-base);
+    background-color: var(--color-sombra);
     color: var(--color-text);
     font-family: var(--font-sans);
     margin: 0;
@@ -69,8 +112,7 @@
     -webkit-font-smoothing: antialiased;
   }
 
-  /* Los títulos son serif y livianos: la jerarquía sale del tamaño,
-     no del peso. */
+  /* Los títulos son serif y livianos: la jerarquía sale del tamaño. */
   h1, h2, h3 {
     font-family: var(--font-serif);
     font-weight: 500;
@@ -82,7 +124,7 @@
   }
 
   ::selection {
-    background-color: rgb(184 50 31 / 0.16);
+    background-color: rgb(234 182 118 / 0.3);
   }
 }
 
@@ -92,25 +134,50 @@
   text-box: trim-both cap alphabetic;
 }
 
-/* El vinilo que asoma del sobre (Sleeve): surcos finos y un brillo apenas
-   más claro, todo dentro del mismo negro. */
-@utility vinyl {
-  background:
-    conic-gradient(
-      from 30deg,
-      transparent 0deg,
-      rgb(255 255 255 / 0.07) 40deg,
-      transparent 80deg,
-      transparent 180deg,
-      rgb(255 255 255 / 0.05) 220deg,
-      transparent 260deg
-    ),
-    repeating-radial-gradient(circle at center, #151412 0 1px, #1e1d1a 1px 3px);
-  box-shadow: 0 8px 24px -10px rgb(27 26 23 / 0.4);
+/* ---------- Materiales ---------- */
+
+/* Nogal con veta horizontal, a escala real (tablas de ~20 cm). La veta es
+   ruido estirado, dibujado una sola vez como SVG y repetido. */
+@utility wood {
+  background-color: var(--color-nogal);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1600' height='360' preserveAspectRatio='none'%3E%3Cfilter id='a'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.0022 0.05' numOctaves='4' seed='4' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.52 0 0 0 0 0.33 0 0 0 0 0.2 1.9 0 0 0 -0.78'/%3E%3C/filter%3E%3Cfilter id='b'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.003 0.7' numOctaves='2' seed='9' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.09 0 0 0 0 0.06 0 0 0 0 0.05 2.6 0 0 0 -1.25'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23a)'/%3E%3Crect width='100%25' height='100%25' filter='url(%23b)'/%3E%3Cpath d='M0 0.5H1600M0 179.5H1600' stroke='%23140e0b' stroke-opacity='.55'/%3E%3C/svg%3E");
+  /* Una sola columna de tablas a lo ancho: sin costuras verticales */
+  background-size: 100% 360px;
+  background-repeat: repeat-y;
 }
 
-/* La entrada de la landing: el contenido sube apenas y aparece.
-   Usar con un retraso escalonado (style animationDelay). */
+/* La guarda de la alfombra: un motivo propio de escalones y rombos en
+   granate, tabaco y crema, gastado. */
+@utility rug {
+  background-color: var(--color-alfombra);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='64'%3E%3Crect width='56' height='64' fill='%236B292B'/%3E%3Crect y='6' width='56' height='3' fill='%23D9C39A' fill-opacity='.55'/%3E%3Crect y='55' width='56' height='3' fill='%23D9C39A' fill-opacity='.55'/%3E%3Cpath d='M0 32 14 18 28 32 14 46Z' fill='%238A5A33'/%3E%3Cpath d='M28 32 42 18 56 32 42 46Z' fill='%23451A1C'/%3E%3Cpath d='M14 26 20 32 14 38 8 32Z' fill='%23D9C39A' fill-opacity='.7'/%3E%3Cpath d='M42 26 48 32 42 38 36 32Z' fill='%23B07A45' fill-opacity='.8'/%3E%3Cpath d='M22 14h12v4h-12zM22 46h12v4h-12z' fill='%23D9C39A' fill-opacity='.35'/%3E%3C/svg%3E");
+  background-size: 56px 64px;
+}
+
+/* El vinilo: surcos concéntricos. Gira solo este plano; el reflejo de la
+   lámpara va en otra capa, quieta. */
+@utility grooves {
+  background:
+    radial-gradient(circle at center, transparent 0 31%, rgb(0 0 0 / 0.35) 31.5% 32.5%, transparent 33%),
+    repeating-radial-gradient(circle at center, #121010 0 1px, #1b1816 1px 2.5px, #141211 2.5px 3.5px);
+}
+
+/* El vinilo gira lento, una vuelta cada 28 s. Nunca indica reproducción. */
+@keyframes spin-slow {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@utility spin-slow {
+  animation: spin-slow 28s linear infinite;
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
+/* Entrada de la landing: el contenido sube apenas y aparece. */
 @keyframes rise-in {
   from {
     opacity: 0;
@@ -120,21 +187,6 @@
 
 @utility rise-in {
   animation: rise-in 500ms var(--ease-out-liner) both;
-
-  @media (prefers-reduced-motion: reduce) {
-    animation: none;
-  }
-}
-
-/* Al cargar, el vinilo sale un poco del sobre. Solo transform. */
-@keyframes vinyl-out {
-  from {
-    transform: translateX(-16%);
-  }
-}
-
-@utility vinyl-out {
-  animation: vinyl-out 700ms var(--ease-out-liner) 150ms both;
 
   @media (prefers-reduced-motion: reduce) {
     animation: none;
