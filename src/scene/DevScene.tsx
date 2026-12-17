@@ -36,6 +36,7 @@ function testPick(album: string, artist: string, coverUrl: string, year: string)
 }
 
 const PICKS: Record<Scenario, DailyPick> = {
+  normal: EXAMPLE_PICK,
   lenta: EXAMPLE_PICK,
   instantanea: EXAMPLE_PICK,
   error: EXAMPLE_PICK,
@@ -74,6 +75,7 @@ const TRACKS: Track[] = [
 
 // Cuánto tarda la "red" en cada caso (ms).
 const DELAY: Record<Scenario, number> = {
+  normal: 3_000,
   lenta: 10_000,
   instantanea: 90,
   error: 2_500,
@@ -83,7 +85,68 @@ const DELAY: Record<Scenario, number> = {
   saturada: 3_000,
 }
 
+// Cada caso con lo que muestra, para la barra de arriba.
+const LABELS: Record<Scenario, string> = {
+  normal: 'Recibir un disco',
+  lenta: 'Búsqueda larga (10 s)',
+  instantanea: 'Instantánea',
+  error: 'Error y reintento',
+  cache: 'Ya guardado',
+  larga: 'Título largo',
+  clara: 'Tapa clara',
+  saturada: 'Tapa saturada',
+}
+
 export function DevScene({ scenario }: { scenario: Scenario }) {
+  // "Repetir" vuelve a montar la escena desde cero, como al abrir la app.
+  const [run, setRun] = useState(0)
+
+  return (
+    <Counter lightX="26%" lightY="300px">
+      <header>
+        <div className="mx-auto flex h-16 max-w-[1280px] items-center justify-between gap-4 px-5 sm:px-8">
+          <Logo size={20} />
+          <span className="font-mono text-xs text-muted">simulación</span>
+        </div>
+      </header>
+
+      {/* Barra de la simulación: elegir caso y repetir */}
+      <nav
+        aria-label="Casos de la simulación"
+        className="mx-auto flex w-full max-w-[1280px] flex-wrap items-center gap-2 px-5 sm:px-8"
+      >
+        {(Object.keys(LABELS) as Scenario[]).map((s) => (
+          <a
+            key={s}
+            href={`?escena=${s}`}
+            aria-current={s === scenario ? 'page' : undefined}
+            className={
+              'inline-flex min-h-9 items-center rounded-md border px-3 text-[13px] transition-colors duration-150 ' +
+              (s === scenario
+                ? 'border-ambar bg-ambar text-tinta'
+                : 'border-border text-subdued hover:text-foreground')
+            }
+          >
+            {LABELS[s]}
+          </a>
+        ))}
+        <button
+          type="button"
+          onClick={() => setRun((r) => r + 1)}
+          className="ml-auto inline-flex min-h-9 items-center rounded-md border border-border px-3 text-[13px] text-foreground transition-colors duration-150 hover:bg-elevated"
+        >
+          Repetir
+        </button>
+      </nav>
+
+      <main className="mx-auto w-full max-w-[1280px] flex-1 px-5 pb-20 pt-8 sm:px-8 lg:pt-10">
+        <DevRun key={run} scenario={scenario} />
+      </main>
+    </Counter>
+  )
+}
+
+function DevRun({ scenario }: { scenario: Scenario }) {
   const [attempt, setAttempt] = useState(0)
   const [net, setNet] = useState<Net>(scenario === 'cache' ? 'ready' : 'pending')
 
@@ -100,24 +163,14 @@ export function DevScene({ scenario }: { scenario: Scenario }) {
   }, [scenario, attempt])
 
   return (
-    <Counter lightX="26%" lightY="300px">
-      <header>
-        <div className="mx-auto flex h-16 max-w-[1280px] items-center justify-between gap-4 px-5 sm:px-8">
-          <Logo size={20} />
-          <span className="font-mono text-xs text-muted">prueba: {scenario}</span>
-        </div>
-      </header>
-      <main className="mx-auto w-full max-w-[1280px] flex-1 px-5 pb-20 pt-8 sm:px-8 lg:pt-10">
-        <DiscoveryView
-          heading={dayHeading(EXAMPLE_DATE)}
-          catalog={catalogNumber(EXAMPLE_DATE)}
-          net={net}
-          pick={net === 'ready' ? PICKS[scenario] : null}
-          error={net === 'error' ? 'Error de prueba: el backend no respondió.' : null}
-          onRetry={() => setAttempt((a) => a + 1)}
-          initialTracks={PICKS[scenario] === EXAMPLE_PICK ? TRACKS : []}
-        />
-      </main>
-    </Counter>
+    <DiscoveryView
+      heading={dayHeading(EXAMPLE_DATE)}
+      catalog={catalogNumber(EXAMPLE_DATE)}
+      net={net}
+      pick={net === 'ready' ? PICKS[scenario] : null}
+      error={net === 'error' ? 'Error de prueba: el backend no respondió.' : null}
+      onRetry={() => setAttempt((a) => a + 1)}
+      initialTracks={PICKS[scenario] === EXAMPLE_PICK ? TRACKS : []}
+    />
   )
 }
