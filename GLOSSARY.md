@@ -47,3 +47,15 @@ _Avoid_: Filtro permanente, ajuste
 **Filtro del día**:
 Una condición opcional que el usuario elige de una lista cerrada antes de revelar su **Descubrimiento del día** y que vale solo para ese día. No da un segundo disco: orienta el único del día.
 _Avoid_: Búsqueda, pedido, mood
+
+**Socio**:
+Un usuario con la **Membresía** activa. Recibe un **Descubrimiento del día** todos los días y puede usar el **Filtro del día** y el **Resumen mensual**. Un usuario sin Membresía recibe su Descubrimiento del día solo los lunes, miércoles y viernes. Cuando un Socio deja de pagar, conserva su **Discoteca** y sus **Reseñas**.
+_Avoid_: Premium, Pro, suscriptor, usuario pago
+
+**Membresía**:
+Lo que un usuario paga, por mes o por año, para ser **Socio**.
+_Avoid_: Suscripción, plan, plan pago
+
+**Socio fundador**:
+Un **Socio** que participó en la beta cerrada de Liner y por eso paga su primer año de **Membresía** a mitad de precio.
+_Avoid_: Early adopter, beta tester
