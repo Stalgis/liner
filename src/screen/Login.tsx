@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Logo } from '@/components/Logo'
+import { Counter } from '@/scene/Counter'
 
 interface LoginProps {
   onSendMagicLink: (email: string) => Promise<void>
@@ -29,21 +30,22 @@ function Login({ onSendMagicLink, onBack }: LoginProps) {
   }
 
   return (
-    <div className="flex min-h-screen flex-col">
-      <header className="mx-auto flex h-16 w-full max-w-6xl items-center justify-between px-6 lg:px-8">
+    <Counter lightX="50%" lightY="320px">
+      <header className="mx-auto flex h-16 w-full max-w-[1280px] items-center justify-between px-5 sm:px-8">
         <Logo size={20} />
         <button
           type="button"
           onClick={onBack}
-          className="flex items-center gap-1.5 rounded-md px-2 py-1 text-sm text-subdued transition-colors duration-150 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="flex min-h-11 items-center gap-1.5 rounded-md px-2 text-sm text-subdued transition-colors duration-150 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <ArrowLeft className="size-4" strokeWidth={1.5} />
           Volver
         </button>
       </header>
 
-      <main className="flex flex-1 items-center justify-center px-6 pb-24">
-        <div className="rise-in w-full max-w-sm">
+      <main className="flex flex-1 items-center justify-center px-5 py-12">
+        {/* El formulario va impreso en una hoja sobre el mostrador */}
+        <div className="paper rise-in w-full max-w-md rounded-[2px] px-6 py-8 shadow-[0_1px_2px_rgb(0_0_0/0.35),18px_28px_48px_-18px_rgb(0_0_0/0.7)] sm:px-10 sm:py-10">
           <h1 className="text-4xl leading-tight tracking-[-0.01em]">
             Entrar a Liner
           </h1>
@@ -61,7 +63,7 @@ function Login({ onSendMagicLink, onBack }: LoginProps) {
             </div>
           ) : (
             <>
-              <p className="mt-3 text-[15px] leading-6">
+              <p className="mt-3 text-[17px] leading-[1.55]">
                 Te mandamos un link a tu email. Si es tu primera vez, con eso
                 ya creás tu cuenta.
               </p>
@@ -80,7 +82,7 @@ function Login({ onSendMagicLink, onBack }: LoginProps) {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="vos@ejemplo.com"
-                  className="h-11 rounded-lg border border-input bg-surface px-3 text-[15px] text-foreground transition-[border-color,box-shadow] duration-150 placeholder:text-muted hover:border-[rgb(27_26_23/0.28)] focus-visible:border-sello focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sello/20"
+                  className="h-11 rounded-lg border border-input bg-surface px-3 text-[15px] text-foreground transition-[border-color,box-shadow] duration-150 placeholder:text-muted hover:border-[rgb(40_29_23/0.4)] focus-visible:border-sello focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sello/20"
                 />
                 {error && (
                   <p role="alert" className="text-[13px] text-destructive">
@@ -100,7 +102,7 @@ function Login({ onSendMagicLink, onBack }: LoginProps) {
           )}
         </div>
       </main>
-    </div>
+    </Counter>
   )
 }
 

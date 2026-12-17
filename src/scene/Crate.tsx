@@ -62,8 +62,8 @@ export function Crate({ present, flipping, found, leaving, children }: CrateProp
           transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
         >
           {/* El fondo de la caja */}
-          <div className="wood absolute -inset-x-[7%] bottom-[-6%] top-[-16%] rounded-t-[3px] brightness-[0.5]" />
-          <div className="absolute -inset-x-[7%] top-[-16%] h-[6%] bg-gradient-to-b from-black/50 to-transparent" />
+          <div className="wood absolute -inset-x-[7%] bottom-[-6%] top-[-10%] rounded-t-[3px] brightness-[0.5]" />
+          <div className="absolute -inset-x-[7%] top-[-10%] h-[6%] bg-gradient-to-b from-black/50 to-transparent" />
           {Array.from({ length: COUNT }, (_, i) => {
             const rank = mod(i - shown, COUNT)
             if (rank >= COUNT - LEANED) return null
@@ -112,7 +112,7 @@ function placement(rank: number) {
   if (rank === COUNT - 2) return { rotateX: -62, y: '1.5%', scale: 1, zIndex: 61 }
   return {
     rotateX: 7,
-    y: `${-rank * 3.4}%`,
+    y: `${-rank * 2.3}%`,
     scale: 1 - rank * 0.014,
     zIndex: 50 - rank,
   }

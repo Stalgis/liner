@@ -64,10 +64,11 @@ function Gustos({ state, onDone }: GustosProps) {
   const missing = Math.max(0, MIN_GUSTOS - gustos.length)
 
   return (
-    <div className="mx-auto flex w-full max-w-2xl flex-col gap-8">
+    // Una hoja sobre el mostrador: se elige escribiendo, como en una ficha.
+    <div className="paper mx-auto flex w-full max-w-2xl flex-col gap-8 rounded-[2px] px-6 py-8 shadow-[0_1px_2px_rgb(0_0_0/0.35),18px_28px_48px_-18px_rgb(0_0_0/0.7)] sm:px-10 sm:py-10">
       <div>
-        <h1 className="text-2xl font-bold">Tus Gustos</h1>
-        <p className="mt-1 text-sm text-subdued">
+        <h1 className="text-[30px] leading-tight sm:text-[40px]">Tus Gustos</h1>
+        <p className="mt-2 text-[17px] leading-[1.55] text-subdued">
           Elegí entre {MIN_GUSTOS} y {MAX_GUSTOS} artistas o álbumes que te
           encanten. De ahí partimos para buscarte algo que no conozcas.
         </p>
@@ -76,7 +77,7 @@ function Gustos({ state, onDone }: GustosProps) {
       {/* Lo elegido */}
       <section aria-labelledby="elegidos" className="flex flex-col gap-3">
         <div className="flex items-baseline justify-between">
-          <h2 id="elegidos" className="text-sm font-semibold">
+          <h2 id="elegidos" className="font-sans text-[15px] font-medium text-text">
             Elegidos
           </h2>
           <span className="text-sm text-subdued">
@@ -106,7 +107,7 @@ function Gustos({ state, onDone }: GustosProps) {
               role="tab"
               aria-selected={tipo === t}
               variant={tipo === t ? 'default' : 'outline'}
-              size="sm"
+              size="default"
               onClick={() => setTipo(t)}
             >
               {t === 'artista' ? 'Artistas' : 'Álbumes'}
@@ -145,14 +146,14 @@ function Gustos({ state, onDone }: GustosProps) {
               <li key={r.spotifyId} className="flex items-center gap-3 py-2">
                 <Thumb src={r.imagenUrl} round={r.tipo === 'artista'} />
                 <div className="min-w-0 flex-1">
-                  <p className="truncate font-semibold">{r.nombre}</p>
+                  <p className="truncate font-medium">{r.nombre}</p>
                   {r.artista && (
                     <p className="truncate text-sm text-subdued">{r.artista}</p>
                   )}
                 </div>
                 <Button
                   variant="outline"
-                  size="sm"
+                  size="default"
                   disabled={already || full}
                   onClick={() => add(r)}
                   aria-label={`Agregar ${r.nombre}`}
@@ -172,13 +173,13 @@ function Gustos({ state, onDone }: GustosProps) {
 
       {/* Preferencia */}
       <section aria-labelledby="preferencia" className="flex flex-col gap-3">
-        <h2 id="preferencia" className="text-sm font-semibold">
+        <h2 id="preferencia" className="font-sans text-[15px] font-medium text-text">
           ¿Algún idioma en particular?
         </h2>
         <div className="flex flex-wrap gap-2">
           <Button
             variant={preferencia === null ? 'default' : 'outline'}
-            size="sm"
+            size="default"
             aria-pressed={preferencia === null}
             onClick={() => setPreferencia(null)}
           >
@@ -188,7 +189,7 @@ function Gustos({ state, onDone }: GustosProps) {
             <Button
               key={p}
               variant={preferencia === p ? 'default' : 'outline'}
-              size="sm"
+              size="default"
               aria-pressed={preferencia === p}
               onClick={() => setPreferencia(p)}
             >
@@ -220,7 +221,7 @@ function Gustos({ state, onDone }: GustosProps) {
 
 function GustoChip({ gusto, onRemove }: { gusto: Gusto; onRemove: () => void }) {
   return (
-    <li className="flex items-center gap-2 rounded-pill border border-border bg-surface py-1 pl-1 pr-2">
+    <li className="flex items-center gap-2 rounded-lg border border-border bg-surface py-1 pl-1 pr-2">
       <Thumb src={gusto.imagenUrl} round={gusto.tipo === 'artista'} small />
       <span className="max-w-48 truncate text-sm">
         {gusto.nombre}
@@ -230,7 +231,7 @@ function GustoChip({ gusto, onRemove }: { gusto: Gusto; onRemove: () => void }) 
         type="button"
         onClick={onRemove}
         aria-label={`Sacar ${gusto.nombre}`}
-        className="rounded-full p-1 text-subdued hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="inline-flex size-8 items-center justify-center rounded-full text-subdued hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <X className="size-3.5" />
       </button>

@@ -141,7 +141,7 @@ export function DiscoveryScene({
                   settled
                     ? false
                     : fromCrate
-                      ? { y: '-3.4%' }
+                      ? { y: '-2.3%' }
                       : { y: 12, opacity: 0 }
                 }
                 animate={{

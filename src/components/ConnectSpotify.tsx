@@ -7,9 +7,10 @@ import { Button } from '@/components/ui/button'
 // opcional (ver ADR 0001).
 function ConnectSpotify() {
   return (
-    <section className="flex max-w-lg flex-col items-start gap-4">
-      <h1 className="text-4xl leading-tight">Conectá tu Spotify</h1>
-      <p className="text-[15px] leading-6">
+    // Impreso en una hoja sobre el mostrador. Sin batea: esa es para el disco.
+    <section className="paper flex max-w-lg flex-col items-start gap-4 rounded-[2px] px-6 py-8 shadow-[0_1px_2px_rgb(0_0_0/0.35),18px_28px_48px_-18px_rgb(0_0_0/0.7)] sm:px-10 sm:py-10">
+      <h1 className="text-[30px] leading-tight sm:text-[40px]">Conectá tu Spotify</h1>
+      <p className="text-[17px] leading-[1.55]">
         Para elegir tu Descubrimiento del día miramos qué escuchás. Solo
         leemos tus gustos: nunca publicamos nada en tu cuenta.
       </p>
