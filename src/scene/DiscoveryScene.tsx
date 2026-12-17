@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { motion, useAnimate } from 'motion/react'
 import { cn } from '@/lib/utils'
 import { CRATE_STEP, Crate } from './Crate'
@@ -60,9 +60,29 @@ export function DiscoveryScene({
 }: DiscoverySceneProps) {
   const { phase, crateShown } = useScenePhase(net, still)
   const wide = useMediaQuery('(min-width: 1024px)')
+  // Si falla, la escena se frena y se retira: primero va el motivo y
+  // "Reintentar", que tienen que entrar sin scroll (también a 1366 × 768 y
+  // 390 × 844). Al reintentar vuelve la batea.
+  const errorCompact = phase === 'error'
   const [scope, animate] = useAnimate<HTMLDivElement>()
   const slotRef = useRef<HTMLDivElement>(null)
   const crateRef = useRef<HTMLDivElement>(null)
+  const columnRef = useRef<HTMLDivElement>(null)
+  // La columna se ancla solo si entra entera (con margen) en la pantalla.
+  const [pinnable, setPinnable] = useState(false)
+  useEffect(() => {
+    const el = columnRef.current
+    if (!el) return
+    const check = () =>
+      setPinnable(el.offsetHeight > 0 && el.offsetHeight + 48 <= window.innerHeight)
+    const observer = new ResizeObserver(check)
+    observer.observe(el)
+    window.addEventListener('resize', check)
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', check)
+    }
+  }, [])
   const running = useRef<ReturnType<typeof animate> | null>(null)
 
   // La tapa empieza a bajar apenas se conoce, antes de que la funda salga.
@@ -174,8 +194,10 @@ export function DiscoveryScene({
     <div
       ref={scope}
       className={cn(
-        'relative isolate grid grid-cols-1 [--lift:calc(var(--sleeve)*0.4)] [--sleeve:min(78vw,360px)] lg:grid-cols-[var(--sleeve)_minmax(0,1fr)] lg:grid-rows-[auto_1fr] lg:gap-x-[calc(var(--sleeve)*0.3)] lg:[--sleeve:clamp(380px,32vw,460px)]',
-        !settled && 'min-h-[calc(var(--lift)+var(--sleeve)*1.2+8rem)]',
+        // La funda (y la batea) se achican si la pantalla es baja, para que
+        // la batea, "Buscando tu disco…" y la pausa entren a la vista.
+        'relative isolate grid grid-cols-1 [--lift:calc(var(--sleeve)*0.3)] [--sleeve:min(78vw,360px,calc((100svh-250px)/1.55))] lg:grid-cols-[var(--sleeve)_minmax(0,1fr)] lg:gap-x-[calc(var(--sleeve)*0.3)] lg:[--sleeve:min(clamp(380px,32vw,460px),calc((100svh-230px)/1.5))]',
+        !settled && !errorCompact && 'min-h-[calc(var(--lift)+var(--sleeve)*1.2+8rem)]',
       )}
     >
       {/* Un solo anuncio para el lector de pantalla */}
@@ -184,14 +206,14 @@ export function DiscoveryScene({
       </p>
 
       {/* ---- La batea, centrada, con lugar arriba para levantar la funda ---- */}
-      {crateOn && (
+      {crateOn && !errorCompact && (
         <div
           ref={crateRef}
           className="absolute left-[calc(50%-var(--sleeve)/2)] top-[var(--lift)] aspect-square w-[var(--sleeve)]"
         >
           <Crate
             flipping={!still && net === 'pending'}
-            found={!searching && phase !== 'error'}
+            found={!searching}
             leaving={phase === 'extraccion' || phase === 'apertura'}
           />
         </div>
@@ -200,7 +222,12 @@ export function DiscoveryScene({
       {/* ---- Debajo de la batea: la espera o el error ---- */}
       {(searching || phase === 'error' || (crateOn && phase === 'encontrado')) && (
         <motion.div
-          className="absolute inset-x-0 top-[calc(var(--lift)+var(--sleeve)*1.2)] z-40 flex justify-center px-2 text-center"
+          className={cn(
+            'inset-x-0 z-40 flex justify-center px-2 text-center',
+            errorCompact
+              ? 'relative col-span-full pb-8'
+              : 'absolute top-[calc(var(--lift)+var(--sleeve)*1.12)]',
+          )}
           initial={false}
           animate={{ opacity: phase === 'encontrado' ? 0 : 1 }}
           transition={{ duration: 0.2 }}
@@ -209,10 +236,24 @@ export function DiscoveryScene({
         </motion.div>
       )}
 
-      {/* ---- El lugar final de la funda ---- */}
+      {/* ---- La columna de la funda: la tapa con su disco y, debajo, el
+          dorso. En escritorio y en reposo acompaña la lectura (sticky) si
+          entra entera en la pantalla; si la lista es larga, no se ancla
+          para que se pueda llegar a todas las canciones. En mobile la
+          columna se disuelve (contents) y el dorso va al final. ---- */}
+      <div
+        ref={columnRef}
+        className={cn(
+          'contents lg:col-start-1 lg:row-start-1 lg:block lg:self-start',
+          settled && pinnable && 'lg:sticky lg:top-6',
+        )}
+      >
       <div
         ref={slotRef}
-        className="relative mx-auto aspect-square w-[var(--sleeve)] lg:col-start-1 lg:row-start-1 lg:mx-0"
+        className={cn(
+          'relative mx-auto aspect-square w-[var(--sleeve)] lg:mx-0',
+          errorCompact && 'hidden',
+        )}
       >
         {objects && sleeve && (
           <>
@@ -241,8 +282,16 @@ export function DiscoveryScene({
         )}
       </div>
 
+        {/* ---- El dorso de la funda ---- */}
+        {back && settled && (
+          <div className="order-last mx-auto mt-8 w-full max-w-[680px] lg:mx-0 lg:mt-10 lg:w-[var(--sleeve)]">
+            {back}
+          </div>
+        )}
+      </div>
+
       {/* ---- La hoja ---- */}
-      <div className="relative z-[18] min-w-0 lg:col-start-2 lg:row-span-2 lg:row-start-1">
+      <div className="relative z-[18] min-w-0 lg:col-start-2 lg:row-start-1">
         {objects && (
           // La máscara local: la hoja arranca oculta detrás de la funda y se
           // recorta al alto de la tapa. Al asentarse el recorte se abre hasta
@@ -268,12 +317,6 @@ export function DiscoveryScene({
         )}
       </div>
 
-      {/* ---- El dorso de la funda ---- */}
-      {back && settled && (
-        <div className="mx-auto mt-8 w-full max-w-[680px] lg:col-start-1 lg:row-start-2 lg:mx-0 lg:mt-10 lg:w-[var(--sleeve)]">
-          {back}
-        </div>
-      )}
     </div>
   )
 }

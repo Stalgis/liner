@@ -46,6 +46,12 @@ function Landing({ onEnter }: LandingProps) {
           estantes. Las piezas se pisan a propósito: no son dos columnas. */}
       <section className="relative mx-auto grid w-full max-w-[1280px] items-center gap-10 px-5 pb-12 pt-6 sm:px-8 lg:min-h-[min(calc(92svh-64px),820px)] lg:grid-cols-12 lg:gap-0 lg:pb-10 lg:pt-0">
         <div className="rise-in relative z-10 flex flex-col items-start lg:col-span-5 lg:col-start-1 lg:row-start-1 [text-shadow:0_1px_18px_rgb(18_14_11/0.85)]">
+          {/* Una sombra local detrás del texto, no una capa sobre todo el
+              local: la foto se sigue viendo alrededor */}
+          <div
+            aria-hidden="true"
+            className="absolute -inset-x-20 -bottom-24 -top-16 -z-10 bg-[radial-gradient(closest-side,rgb(18_14_11/0.72),rgb(18_14_11/0.45)_55%,transparent)]"
+          />
           <h1 className="text-balance text-[36px] leading-[1.05] tracking-[-0.015em] sm:text-[50px] lg:text-[60px]">
             Hoy tenemos un disco para vos.
           </h1>
@@ -58,7 +64,7 @@ function Landing({ onEnter }: LandingProps) {
               Descubrir mi disco
               <ArrowUpRight aria-hidden="true" />
             </Button>
-            <p className="text-[15px] text-subdued [text-shadow:0_1px_12px_rgb(18_14_11/0.9)]">
+            <p className="text-[15px] text-text [text-shadow:0_0_10px_rgb(18_14_11/0.95),0_0_22px_rgb(18_14_11/0.9)]">
               Te mandamos un enlace a tu email para entrar.
             </p>
           </div>

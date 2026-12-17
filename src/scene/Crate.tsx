@@ -60,6 +60,11 @@ export function Crate({ flipping, found, leaving }: CrateProps) {
         className="pointer-events-none absolute inset-0 z-10 [perspective:2400px] [perspective-origin:50%_-40%]"
         {...fade}
       >
+        {/* Apoyo sobre la mesa: un contacto corto y oscuro bajo la base y una
+            sombra amplia hacia abajo a la derecha (la lámpara está arriba a
+            la izquierda) */}
+        <div className="absolute left-[-2%] right-[-10%] top-[100%] h-[30%] bg-[radial-gradient(ellipse_60%_45%_at_58%_30%,rgb(8_5_3/0.55),transparent_75%)]" />
+        <div className="absolute left-[-7%] right-[-7%] top-[109%] h-[5%] rounded-[50%] bg-[rgb(6_4_2/0.85)] blur-[5px]" />
         <CrateBack />
         {Array.from({ length: COUNT }, (_, i) => {
           const rank = mod(i - shown, COUNT)

@@ -26,7 +26,7 @@ encode() { # origen nombre ancho calidad-webp crf-avif
   cwebp -quiet -q "$q" -resize "$width" 0 "$src" -o "$name-$width.webp"
   ffmpeg -hide_banner -loglevel error -y -i "$src" \
     -vf "scale=$width:-2:flags=lanczos,format=yuv420p" \
-    -c:v libsvtav1 -crf "$crf" -frames:v 1 "$name-$width.avif" 2>/dev/null
+    -c:v libsvtav1 -crf "$crf" -svtav1-params "loglevel=1" -frames:v 1 "$name-$width.avif"
 }
 
 desk=$(find_original escritorio)

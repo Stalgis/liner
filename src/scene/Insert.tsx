@@ -14,7 +14,9 @@ export function Insert({
   return (
     <div
       className={cn(
-        'paper relative rounded-[2px] shadow-[0_1px_2px_rgb(0_0_0/0.35),18px_28px_48px_-18px_rgb(0_0_0/0.7)]',
+        // El canto: un filo apenas más oscuro abajo y a la derecha, y la
+        // sombra sobre la mesa hacia el mismo lado.
+        'paper relative rounded-[2px] shadow-[inset_-1px_-1px_0_rgb(37_29_23/0.18),inset_1px_1px_0_rgb(255_250_240/0.5),0_1px_2px_rgb(0_0_0/0.4),18px_28px_48px_-18px_rgb(0_0_0/0.75)]',
         className,
       )}
     >

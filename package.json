@@ -10,7 +10,8 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "test": "node --test"
+    "test": "node --test",
+    "prebuild": "node scripts/check-disqueria-fotos.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.106.0",

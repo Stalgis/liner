@@ -63,8 +63,10 @@ export function Vinyl({ spinning, className }: VinylProps) {
           <circle cx="50" cy="50" r="1.4" fill="#0e0a08" />
         </svg>
       </div>
-      {/* El reflejo de la lámpara (arriba a la izquierda), fijo */}
-      <div className="pointer-events-none absolute inset-0 rounded-full bg-[conic-gradient(from_270deg,transparent_0deg,rgb(242_229_203/0.10)_30deg,transparent_62deg,transparent_180deg,rgb(242_229_203/0.05)_210deg,transparent_242deg)]" />
+      {/* El reflejo de la lámpara (arriba a la izquierda), fijo: un brillo
+          especular en abanico y el canto iluminado de ese lado */}
+      <div className="pointer-events-none absolute inset-0 rounded-full bg-[conic-gradient(from_270deg,transparent_0deg,rgb(242_229_203/0.12)_30deg,transparent_62deg,transparent_180deg,rgb(242_229_203/0.05)_210deg,transparent_242deg)]" />
+      <div className="pointer-events-none absolute inset-0 rounded-full shadow-[inset_1.5px_1.5px_0_rgb(255_236_210/0.35),inset_-1px_-1px_0_rgb(0_0_0/0.6)]" />
     </div>
   )
 }

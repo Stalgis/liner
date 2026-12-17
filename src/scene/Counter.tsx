@@ -38,13 +38,19 @@ export function Counter({
   calm = false,
   className,
 }: CounterProps) {
-  const [failed, setFailed] = useState(false)
+  // Si falla el AVIF (red o navegador), se reintenta solo con WebP; si
+  // también falla, queda el café. <picture> no pasa solo a la fuente
+  // siguiente cuando la elegida da error.
+  const [stage, setStage] = useState<'avif' | 'webp' | 'failed'>('avif')
   const [loaded, setLoaded] = useState(false)
+  const failed = stage === 'failed'
 
   return (
     <div
       className={cn(
-        'relative isolate flex min-h-screen flex-col overflow-hidden bg-[#1d1410]',
+        // overflow-x-clip (no hidden): recorta sin crear un contenedor de
+        // scroll, así la tapa puede quedar fija (sticky) mientras se lee.
+        'relative isolate flex min-h-screen flex-col overflow-x-clip bg-[#1d1410]',
         className,
       )}
     >
@@ -57,24 +63,28 @@ export function Counter({
         <div className="absolute inset-0 bg-[linear-gradient(to_bottom,#120E0B_0%,#1a120e_24%,#2b1d15_42%,#302018_70%,#1d1410_100%)]" />
 
         {!failed && (
-          <picture>
-            <source
-              media="(max-width: 767px)"
-              type="image/avif"
-              srcSet={`${BASE}/movil-720.avif 720w, ${BASE}/movil-1080.avif 1080w`}
-              sizes="100vw"
-            />
+          <picture key={stage}>
+            {stage === 'avif' && (
+              <source
+                media="(max-width: 767px)"
+                type="image/avif"
+                srcSet={`${BASE}/movil-720.avif 720w, ${BASE}/movil-1080.avif 1080w`}
+                sizes="100vw"
+              />
+            )}
             <source
               media="(max-width: 767px)"
               type="image/webp"
               srcSet={`${BASE}/movil-720.webp 720w, ${BASE}/movil-1080.webp 1080w`}
               sizes="100vw"
             />
-            <source
-              type="image/avif"
-              srcSet={`${BASE}/escritorio-1280.avif 1280w, ${BASE}/escritorio-1920.avif 1920w, ${BASE}/escritorio-2560.avif 2560w`}
-              sizes="100vw"
-            />
+            {stage === 'avif' && (
+              <source
+                type="image/avif"
+                srcSet={`${BASE}/escritorio-1280.avif 1280w, ${BASE}/escritorio-1920.avif 1920w, ${BASE}/escritorio-2560.avif 2560w`}
+                sizes="100vw"
+              />
+            )}
             <source
               type="image/webp"
               srcSet={`${BASE}/escritorio-1280.webp 1280w, ${BASE}/escritorio-1920.webp 1920w, ${BASE}/escritorio-2560.webp 2560w`}
@@ -88,7 +98,10 @@ export function Counter({
               fetchPriority="high"
               decoding="async"
               onLoad={() => setLoaded(true)}
-              onError={() => setFailed(true)}
+              onError={() =>
+                setStage((st) => (st === 'avif' ? 'webp' : 'failed'))
+              }
+              data-foto="local"
               className={cn(
                 'absolute inset-0 h-full w-full object-cover transition-opacity duration-700',
                 POSITION[focus],
