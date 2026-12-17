@@ -1,7 +1,8 @@
 @import "tailwindcss";
 
-/* Liner es una disquería al anochecer: madera de nogal bajo una lámpara,
-   discos en penumbra al fondo, y el papel de las notas que sale del sobre.
+/* Liner es una disquería a las siete de la tarde: una foto del local (el
+   mostrador de nogal, la lámpara, los estantes en penumbra) y, encima, los
+   objetos vivos dibujados en código: la batea, la funda, el disco y la hoja.
    Dos contextos de color, cada uno con sus pares de texto y fondo medidos
    (todos pasan 4.5:1):
    - ambiente: la sala oscura y la mesa (lo de por defecto);
@@ -9,31 +10,31 @@
    El color fuerte lo pone la tapa del disco. */
 @theme {
   /* Materiales de la escena */
-  --color-sombra: #16110F;   /* la sala, fuera de la luz */
-  --color-nogal: #482C20;    /* la mesa */
-  --color-madera: #855333;   /* la mesa bajo la lámpara */
-  --color-alfombra: #6B292B; /* la alfombra que asoma */
-  --color-ambar: #EAB676;    /* la luz de la lámpara */
-  --color-papel: #F2E5CB;    /* la hoja de la nota */
-  --color-tinta: #281D17;    /* lo impreso sobre el papel */
+  --color-sombra: #120E0B;   /* la sala, fuera de la luz */
+  --color-nogal: #302018;    /* la mesa */
+  --color-madera: #62402B;   /* la mesa bajo la lámpara */
+  --color-alfombra: #582327; /* la alfombra que asoma */
+  --color-ambar: #DBA263;    /* la luz de la lámpara */
+  --color-papel: #EDE0C4;    /* la hoja de la nota */
+  --color-tinta: #251D17;    /* lo impreso sobre el papel */
 
   /* Superficies del ambiente, de más hundida a más levantada */
-  --color-base: #16110F;
-  --color-surface: #2A1C15;  /* menús y paneles sobre la sala */
-  --color-elevated: #3A2820; /* hover y superficies hundidas */
+  --color-base: #120E0B;
+  --color-surface: #241913;  /* menús y paneles sobre la sala */
+  --color-elevated: #33241C; /* hover y superficies hundidas */
 
   /* Texto del ambiente: tres roles */
-  --color-text: #F2E5CB;
-  --color-subdued: #C9B79C;
-  --color-muted: #A8957C;    /* 5.7:1 sobre surface, 7:1 sobre sombra */
+  --color-text: #EDE0C4;
+  --color-subdued: #C4B193;
+  --color-muted: #A39074;    /* 5.7:1 sobre surface, 7:1 sobre sombra */
 
-  --color-line: rgb(242 229 203 / 0.12);
+  --color-line: rgb(237 224 196 / 0.12);
 
   /* El rojo del sello: la etiqueta del vinilo y la marca de Liner.
      Sobre el ambiente, como texto, se usa la versión clara. */
-  --color-sello: #B8321F;
-  --color-sello-ink: #A12B1A;
-  --color-sello-claro: #E0705C;
+  --color-sello: #AE3525;
+  --color-sello-ink: #9E2E20;
+  --color-sello-claro: #E07A62;
 
   /* Spotify: su verde solo marca sus links, como un punto. */
   --color-spotify: #1DB954;
@@ -48,58 +49,60 @@
 
   /* Tokens semánticos de shadcn (ui/), en el ambiente.
      .paper los redefine para lo impreso. */
-  --color-background: #16110F;
-  --color-foreground: #F2E5CB;
-  --color-card: #2A1C15;
-  --color-card-foreground: #F2E5CB;
-  --color-popover: #2A1C15;
-  --color-popover-foreground: #F2E5CB;
+  --color-background: #120E0B;
+  --color-foreground: #EDE0C4;
+  --color-card: #241913;
+  --color-card-foreground: #EDE0C4;
+  --color-popover: #241913;
+  --color-popover-foreground: #EDE0C4;
   /* La acción principal es la luz de la lámpara: ámbar con tinta */
-  --color-primary: #EAB676;
-  --color-primary-foreground: #281D17;
-  --color-secondary: #3A2820;
-  --color-secondary-foreground: #F2E5CB;
-  --color-muted-foreground: #A8957C;
-  --color-accent: #3A2820;
-  --color-accent-foreground: #F2E5CB;
-  --color-destructive: #E0705C;
-  --color-destructive-foreground: #16110F;
-  --color-border: rgb(242 229 203 / 0.12);
-  --color-input: rgb(242 229 203 / 0.24);
-  --color-ring: #EAB676;
+  --color-primary: #DBA263;
+  --color-primary-foreground: #251D17;
+  --color-secondary: #33241C;
+  --color-secondary-foreground: #EDE0C4;
+  --color-muted-foreground: #A39074;
+  --color-accent: #33241C;
+  --color-accent-foreground: #EDE0C4;
+  --color-destructive: #E07A62;
+  --color-destructive-foreground: #120E0B;
+  --color-border: rgb(237 224 196 / 0.12);
+  --color-input: rgb(237 224 196 / 0.24);
+  --color-ring: #DBA263;
 }
 
 /* Lo impreso: la hoja de la nota, el formulario, el dorso de la funda.
    Redefine los mismos tokens, así los componentes no cambian. */
 @utility paper {
-  --color-base: #F2E5CB;
-  --color-surface: #F7EEDB;
-  --color-elevated: #E8D8B9;
-  --color-text: #281D17;
-  --color-subdued: #5A4636;  /* 7.1:1 */
-  --color-muted: #6B5643;    /* 5.5:1 */
-  --color-line: rgb(40 29 23 / 0.14);
-  --color-background: #F2E5CB;
-  --color-foreground: #281D17;
-  --color-card: #F7EEDB;
-  --color-card-foreground: #281D17;
-  --color-popover: #F7EEDB;
-  --color-popover-foreground: #281D17;
+  --color-base: #EDE0C4;
+  --color-surface: #F4EAD5;
+  --color-elevated: #E3D3B2;
+  --color-text: #251D17;
+  --color-subdued: #574434;  /* 7.1:1 */
+  --color-muted: #685442;    /* 5.5:1 */
+  --color-line: rgb(37 29 23 / 0.14);
+  --color-background: #EDE0C4;
+  --color-foreground: #251D17;
+  --color-card: #F4EAD5;
+  --color-card-foreground: #251D17;
+  --color-popover: #F4EAD5;
+  --color-popover-foreground: #251D17;
   /* Sobre el papel, la acción principal es tinta */
-  --color-primary: #281D17;
-  --color-primary-foreground: #F2E5CB;
-  --color-secondary: #E8D8B9;
-  --color-secondary-foreground: #281D17;
-  --color-muted-foreground: #6B5643;
-  --color-accent: #E8D8B9;
-  --color-accent-foreground: #281D17;
-  --color-destructive: #A12B1A;
-  --color-destructive-foreground: #F2E5CB;
-  --color-border: rgb(40 29 23 / 0.14);
-  --color-input: rgb(40 29 23 / 0.28);
-  --color-ring: #B8321F;
-  background-color: #F2E5CB;
-  color: #281D17;
+  --color-primary: #251D17;
+  --color-primary-foreground: #EDE0C4;
+  --color-secondary: #E3D3B2;
+  --color-secondary-foreground: #251D17;
+  --color-muted-foreground: #685442;
+  --color-accent: #E3D3B2;
+  --color-accent-foreground: #251D17;
+  --color-destructive: #9E2E20;
+  --color-destructive-foreground: #EDE0C4;
+  --color-border: rgb(37 29 23 / 0.14);
+  --color-input: rgb(37 29 23 / 0.28);
+  --color-ring: #AE3525;
+  background-color: #EDE0C4;
+  /* Fibra fina, muy tenue: se ve en el margen, no compite con la letra */
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='f'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9 0.35' numOctaves='2' seed='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.35 0 0 0 0 0.27 0 0 0 0 0.2 0 0 0 0.9 -0.42'/%3E%3C/filter%3E%3Crect width='240' height='240' filter='url(%23f)' opacity='.35'/%3E%3C/svg%3E");
+  color: #251D17;
 }
 
 @layer base {
@@ -124,7 +127,7 @@
   }
 
   ::selection {
-    background-color: rgb(234 182 118 / 0.3);
+    background-color: rgb(219 162 99 / 0.3);
   }
 }
 
@@ -136,8 +139,8 @@
 
 /* ---------- Materiales ---------- */
 
-/* Nogal con veta horizontal, a escala real (tablas de ~20 cm). La veta es
-   ruido estirado, dibujado una sola vez como SVG y repetido. */
+/* Nogal para la batea (un objeto, no el ambiente: el ambiente es la foto).
+   La veta es ruido estirado, dibujado una sola vez como SVG. */
 @utility wood {
   background-color: var(--color-nogal);
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1600' height='360' preserveAspectRatio='none'%3E%3Cfilter id='a'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.0022 0.05' numOctaves='4' seed='4' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.52 0 0 0 0 0.33 0 0 0 0 0.2 1.9 0 0 0 -0.78'/%3E%3C/filter%3E%3Cfilter id='b'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.003 0.7' numOctaves='2' seed='9' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.09 0 0 0 0 0.06 0 0 0 0 0.05 2.6 0 0 0 -1.25'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23a)'/%3E%3Crect width='100%25' height='100%25' filter='url(%23b)'/%3E%3Cpath d='M0 0.5H1600M0 179.5H1600' stroke='%23140e0b' stroke-opacity='.55'/%3E%3C/svg%3E");
@@ -146,20 +149,15 @@
   background-repeat: repeat-y;
 }
 
-/* La guarda de la alfombra: un motivo propio de escalones y rombos en
-   granate, tabaco y crema, gastado. */
-@utility rug {
-  background-color: var(--color-alfombra);
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='64'%3E%3Crect width='56' height='64' fill='%236B292B'/%3E%3Crect y='6' width='56' height='3' fill='%23D9C39A' fill-opacity='.55'/%3E%3Crect y='55' width='56' height='3' fill='%23D9C39A' fill-opacity='.55'/%3E%3Cpath d='M0 32 14 18 28 32 14 46Z' fill='%238A5A33'/%3E%3Cpath d='M28 32 42 18 56 32 42 46Z' fill='%23451A1C'/%3E%3Cpath d='M14 26 20 32 14 38 8 32Z' fill='%23D9C39A' fill-opacity='.7'/%3E%3Cpath d='M42 26 48 32 42 38 36 32Z' fill='%23B07A45' fill-opacity='.8'/%3E%3Cpath d='M22 14h12v4h-12zM22 46h12v4h-12z' fill='%23D9C39A' fill-opacity='.35'/%3E%3C/svg%3E");
-  background-size: 56px 64px;
-}
-
 /* El vinilo: surcos concéntricos. Gira solo este plano; el reflejo de la
    lámpara va en otra capa, quieta. */
 @utility grooves {
   background:
-    radial-gradient(circle at center, transparent 0 31%, rgb(0 0 0 / 0.35) 31.5% 32.5%, transparent 33%),
-    repeating-radial-gradient(circle at center, #121010 0 1px, #1b1816 1px 2.5px, #141211 2.5px 3.5px);
+    /* el borde, con espesor */
+    radial-gradient(circle at center, transparent 0 69.2%, rgb(255 240 220 / 0.10) 69.4% 69.8%, transparent 70%),
+    /* las separaciones entre pistas: anillos lisos, un poco más claros */
+    radial-gradient(circle at center, transparent 0 33.5%, rgb(255 240 220 / 0.05) 33.6% 34.6%, transparent 34.7% 44%, rgb(255 240 220 / 0.06) 44.1% 44.9%, transparent 45% 52.5%, rgb(255 240 220 / 0.05) 52.6% 53.3%, transparent 53.4% 61%, rgb(255 240 220 / 0.06) 61.1% 61.8%, transparent 61.9%),
+    repeating-radial-gradient(circle at center, #121010 0 1px, #1a1715 1px 2.5px, #141211 2.5px 3.5px);
 }
 
 /* El vinilo gira lento, una vuelta cada 28 s. Nunca indica reproducción. */

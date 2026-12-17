@@ -102,7 +102,7 @@ export function DevScene({ scenario }: { scenario: Scenario }) {
   const [run, setRun] = useState(0)
 
   return (
-    <Counter lightX="26%" lightY="300px">
+    <Counter focus="center">
       <header>
         <div className="mx-auto flex h-16 max-w-[1280px] items-center justify-between gap-4 px-5 sm:px-8">
           <Logo size={20} />

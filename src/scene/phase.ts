@@ -32,12 +32,14 @@ export type SceneEvent =
   | { type: 'still' }
 
 // Cuánto dura cada fase (ms) antes del siguiente 'tick'. Las fases sin
-// entrada esperan a la red. La apertura se superpone ~120 ms con la
-// extracción: la extracción dura 440 ms, pero la apertura arranca a los 320.
+// entrada esperan a la red. En total, desde que llega el disco hasta que la
+// hoja queda lista para leer: 1,8 s. Los movimientos de cada objeto se
+// superponen entre fases (ver DiscoveryScene): las fases solo marcan qué
+// está en escena, no cortan ningún movimiento.
 export const PHASE_MS: Partial<Record<Phase, number>> = {
-  encontrado: 160,
-  extraccion: 320,
-  apertura: 480,
+  encontrado: 500, // frenan las vecinas y se reconoce la tapa
+  extraccion: 550, // la funda sube, libera el borde y empieza a viajar
+  apertura: 750, // llega a su lugar; salen el disco y la hoja
 }
 
 // Antes de mostrar la batea esperamos un instante: si la respuesta llega en

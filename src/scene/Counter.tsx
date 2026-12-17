@@ -1,108 +1,111 @@
-import type { CSSProperties, ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 
-// El mostrador: la sala en penumbra, la mesa de nogal bajo la lámpara y la
-// alfombra que asoma abajo. Tres planos independientes, todos decorativos
-// (aria-hidden). La lámpara está fuera de cuadro, arriba a la izquierda, y
-// su centro de luz cae donde va la tapa (lightX / lightY).
+// El mostrador: una foto del local (estantes en penumbra, la lámpara arriba
+// a la izquierda, el nogal) y, encima, la interfaz. La foto es decorativa,
+// fija y del alto del primer encuadre: nunca se estira al largo de la nota.
+// Abajo se funde en el nogal en sombra, que sigue como superficie lisa.
+//
+// Mientras la foto baja (o si falta), queda un fondo café estable: la
+// página no salta ni depende de la imagen.
+//
+// Las fotos viven en public/images/disqueria/ (ver su README).
+
+export type Focus = 'left' | 'center' | 'right'
 
 interface CounterProps {
   children: ReactNode
-  // Dónde cae el centro de la luz, en % del ancho y px desde arriba.
-  lightX?: string
-  lightY?: string
-  // Mostrar la alfombra bajo el borde de la mesa (al pie de la página).
-  rug?: boolean
+  // Dónde cae la atención en este encuadre: la foto se corre un poco para
+  // que la zona tranquila quede detrás del objeto. La lámpara no se mueve.
+  focus?: Focus
+  // Encuadre más tranquilo (acceso y formularios): la foto, más apagada.
+  calm?: boolean
   className?: string
+}
+
+const BASE = '/images/disqueria'
+
+// Encuadre horizontal: la foto se corre según el foco.
+const POSITION: Record<Focus, string> = {
+  left: 'object-[38%_50%]',
+  center: 'object-[50%_50%]',
+  right: 'object-[62%_50%]',
 }
 
 export function Counter({
   children,
-  lightX = '30%',
-  lightY = '360px',
-  rug = true,
+  focus = 'center',
+  calm = false,
   className,
 }: CounterProps) {
+  const [failed, setFailed] = useState(false)
+  const [loaded, setLoaded] = useState(false)
+
   return (
     <div
-      className={cn('relative isolate flex min-h-screen flex-col overflow-hidden bg-sombra', className)}
-      style={{ '--light-x': lightX, '--light-y': lightY } as CSSProperties}
+      className={cn(
+        'relative isolate flex min-h-screen flex-col overflow-hidden bg-[#1d1410]',
+        className,
+      )}
     >
-      {/* Fondo: cantos de discos y separadores en penumbra */}
-      <Shelves />
-
-      {/* La mesa: veta a escala real, luz de la lámpara y bordes en sombra */}
+      {/* ---- El local ---- */}
       <div
         aria-hidden="true"
-        className="wood absolute inset-x-0 bottom-0 top-[136px] -z-10 sm:top-[168px]"
+        className="absolute inset-x-0 top-0 -z-10 h-[max(100svh,640px)] max-h-[1100px]"
       >
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_68%_60%_at_var(--light-x)_var(--light-y),rgb(234_182_118/0.30),rgb(234_182_118/0.08)_45%,transparent_75%)]" />
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_120%_90%_at_var(--light-x)_var(--light-y),transparent_40%,rgb(22_17_15/0.78)_100%)]" />
-        {/* El canto trasero de la mesa */}
-        <div className="absolute inset-x-0 top-0 h-3 bg-gradient-to-b from-[#0e0a08] to-transparent" />
+        {/* Café estable: el tono de la foto, mientras baja o si falta */}
+        <div className="absolute inset-0 bg-[linear-gradient(to_bottom,#120E0B_0%,#1a120e_24%,#2b1d15_42%,#302018_70%,#1d1410_100%)]" />
+
+        {!failed && (
+          <picture>
+            <source
+              media="(max-width: 767px)"
+              type="image/avif"
+              srcSet={`${BASE}/movil-720.avif 720w, ${BASE}/movil-1080.avif 1080w`}
+              sizes="100vw"
+            />
+            <source
+              media="(max-width: 767px)"
+              type="image/webp"
+              srcSet={`${BASE}/movil-720.webp 720w, ${BASE}/movil-1080.webp 1080w`}
+              sizes="100vw"
+            />
+            <source
+              type="image/avif"
+              srcSet={`${BASE}/escritorio-1280.avif 1280w, ${BASE}/escritorio-1920.avif 1920w, ${BASE}/escritorio-2560.avif 2560w`}
+              sizes="100vw"
+            />
+            <source
+              type="image/webp"
+              srcSet={`${BASE}/escritorio-1280.webp 1280w, ${BASE}/escritorio-1920.webp 1920w, ${BASE}/escritorio-2560.webp 2560w`}
+              sizes="100vw"
+            />
+            <img
+              src={`${BASE}/escritorio-1920.webp`}
+              alt=""
+              width={1920}
+              height={1080}
+              fetchPriority="high"
+              decoding="async"
+              onLoad={() => setLoaded(true)}
+              onError={() => setFailed(true)}
+              className={cn(
+                'absolute inset-0 h-full w-full object-cover transition-opacity duration-700',
+                POSITION[focus],
+                loaded ? 'opacity-100' : 'opacity-0',
+                calm && 'brightness-[0.72] saturate-[0.9]',
+              )}
+            />
+          </picture>
+        )}
+
+        {/* Arriba, la sala más oscura para que el encabezado se lea */}
+        <div className="absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-[#120E0B]/80 to-transparent" />
+        {/* Abajo, la foto se funde en el nogal en sombra */}
+        <div className="absolute inset-x-0 bottom-0 h-[38%] bg-gradient-to-b from-transparent via-[#1d1410]/70 to-[#1d1410]" />
       </div>
 
       <div className="relative flex flex-1 flex-col">{children}</div>
-
-      {/* El borde de la mesa y la alfombra que asoma por debajo */}
-      {rug && (
-        <div aria-hidden="true" className="relative">
-          <div className="h-2 bg-gradient-to-b from-[#6a4029] to-[#2a1a12]" />
-          <div className="h-3 bg-[#0e0a08]" />
-          <div className="rug h-16 opacity-80 [mask-image:linear-gradient(to_bottom,black,transparent)]" />
-        </div>
-      )}
     </div>
   )
-}
-
-// Estanterías al fondo: cantos de discos de distintos grosores y algún
-// separador de cartón. Dibujo propio, generado siempre igual (semilla fija),
-// con poco detalle: está en penumbra.
-const SPINES = buildSpines()
-
-function Shelves() {
-  return (
-    <div aria-hidden="true" className="absolute inset-x-0 top-0 -z-20 h-[200px] sm:h-[232px]">
-      <svg
-        className="h-full w-full"
-        viewBox="0 0 1600 240"
-        preserveAspectRatio="xMidYMax slice"
-      >
-        {SPINES.map((s, i) => (
-          <rect key={i} x={s.x} y={s.y} width={s.w} height={240 - s.y} fill={s.fill} />
-        ))}
-      </svg>
-      <div className="absolute inset-0 bg-gradient-to-b from-sombra via-sombra/70 to-sombra/20" />
-    </div>
-  )
-}
-
-function buildSpines() {
-  let seed = 7
-  const rand = () => {
-    seed = (seed * 16807) % 2147483647
-    return seed / 2147483647
-  }
-  const tones = ['#2a1f19', '#33261d', '#3b2b21', '#241b16', '#46322a', '#2e2b27', '#4a2523']
-  const spines: { x: number; y: number; w: number; fill: string }[] = []
-  let x = 0
-  let nextDivider = 140 + rand() * 160
-  while (x < 1600) {
-    if (x > nextDivider) {
-      spines.push({ x, y: 52, w: 26, fill: '#5d4430' })
-      x += 28
-      nextDivider = x + 180 + rand() * 220
-      continue
-    }
-    const w = 4 + Math.round(rand() * 7)
-    spines.push({
-      x,
-      y: 78 + Math.round(rand() * 34),
-      w,
-      fill: tones[Math.floor(rand() * tones.length)],
-    })
-    x += w + (rand() > 0.85 ? 2 : 1)
-  }
-  return spines
 }

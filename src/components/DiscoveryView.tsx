@@ -107,7 +107,11 @@ export function DiscoveryView({
             </Button>
           </div>
         }
-        insert={pick && <InsertContent pick={pick} />}
+        insert={
+          pick && (
+            <InsertContent pick={pick} heading={heading} catalog={catalog} />
+          )
+        }
         back={
           pick && (
             <Tracklist
@@ -125,7 +129,7 @@ export function DiscoveryView({
 // Mientras se busca. Sin porcentajes: solo lo que pasa. Si tarda, se dice.
 function Waiting() {
   return (
-    <div className="max-w-md">
+    <div className="max-w-md text-center [text-shadow:0_1px_12px_rgb(18_14_11/0.9)]">
       <p className="font-serif text-[26px] leading-tight text-text sm:text-[30px]">
         Buscando tu disco…
       </p>
@@ -154,11 +158,26 @@ function SlowNote() {
 
 // Lo impreso en la hoja: arriba del pliegue, lo que hace falta para decidir
 // (álbum, artista, año, género, gancho y la acción); abajo, la nota.
-function InsertContent({ pick }: { pick: DailyPick }) {
+function InsertContent({
+  pick,
+  heading,
+  catalog,
+}: {
+  pick: DailyPick
+  heading: string
+  catalog: string
+}) {
   return (
     <article>
-      <header className="px-6 pb-8 pt-7 sm:px-10 sm:pb-10 sm:pt-9">
-        <p className="font-mono text-xs text-muted">
+      <header className="px-6 pb-8 pt-6 sm:px-10 sm:pb-10 sm:pt-7">
+        {/* La edición: la marca de Liner, el catálogo y la fecha */}
+        <div className="flex items-center gap-2 border-b border-border pb-3 font-mono text-[11px] text-muted">
+          <LogoMark size={12} />
+          <span>{catalog}</span>
+          <span aria-hidden="true">·</span>
+          <span>{heading}</span>
+        </div>
+        <p className="mt-5 font-mono text-xs text-muted">
           {pick.year} · {pick.genre}
         </p>
         <h1 className="mt-3 text-[30px] leading-[1.08] tracking-[-0.01em] [overflow-wrap:anywhere] sm:text-[42px] lg:text-[52px]">
