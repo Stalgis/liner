@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import { motion } from 'motion/react'
+import { Insert } from '@/scene/Insert'
 import { ArrowUpRight, Pause, Play, RefreshCw } from 'lucide-react'
 import type { DailyPick, Track } from '../types'
 import { Button } from '@/components/ui/button'
@@ -57,7 +59,7 @@ export function DiscoveryView({
 
   return (
     <section className="flex flex-col gap-8 lg:gap-12">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2">
+      <div className="relative isolate flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2 before:pointer-events-none before:absolute before:-inset-x-5 before:-inset-y-2 before:-z-10 before:bg-sombra/75 before:blur-md">
         <p className="text-[15px] text-subdued">{heading}</p>
         <div className="flex items-baseline gap-5">
           {!motionPref.reduced && (
@@ -65,7 +67,7 @@ export function DiscoveryView({
               type="button"
               onClick={motionPref.togglePaused}
               aria-pressed={motionPref.paused}
-              className="inline-flex min-h-11 items-center gap-1.5 rounded-md px-1 text-[13px] text-muted transition-colors duration-150 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-md px-1 text-[13px] text-text transition-colors duration-150 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               {motionPref.paused ? (
                 <Play aria-hidden="true" className="size-3.5" />
@@ -75,7 +77,7 @@ export function DiscoveryView({
               {motionPref.paused ? 'Reanudar movimiento' : 'Pausar movimiento'}
             </button>
           )}
-          <p className="font-mono text-xs text-muted">{catalog}</p>
+          <p className="font-mono text-xs text-subdued">{catalog}</p>
         </div>
       </div>
 
@@ -96,16 +98,19 @@ export function DiscoveryView({
         waiting={<Waiting />}
         failure={
           // El aviso va impreso en una hoja: sobre la madera no se lee.
-          <div className="paper flex max-w-md flex-col items-start gap-4 rounded-[2px] p-6 shadow-[0_1px_2px_rgb(0_0_0/0.35),14px_22px_40px_-18px_rgb(0_0_0/0.6)] sm:p-8">
-            <h1 className="text-[30px] leading-tight sm:text-[36px]">
-              Hoy no pudimos armar tu disco
-            </h1>
-            <p className="text-[17px] leading-[1.55]">{error}</p>
-            <Button variant="outline" size="lg" onClick={onRetry}>
-              <RefreshCw />
-              Reintentar
-            </Button>
-          </div>
+          <motion.div initial={motionPref.still ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35 }}>
+            <Insert className="max-w-md p-6 sm:p-8">
+              <p className="mb-4 font-mono text-[11px] uppercase tracking-[0.14em] text-muted">Liner · Una nota para vos</p>
+              <h1 className="text-[30px] leading-tight sm:text-[36px]">
+                Hoy no pudimos armar tu disco
+              </h1>
+              <p className="mt-4 text-[17px] leading-[1.55]">{error}</p>
+              <Button className="mt-6" variant="outline" size="lg" onClick={onRetry}>
+                <RefreshCw />
+                Reintentar
+              </Button>
+            </Insert>
+          </motion.div>
         }
         insert={
           pick && (
@@ -172,7 +177,7 @@ function InsertContent({
       <header className="px-6 pb-8 pt-6 sm:px-10 sm:pb-10 sm:pt-7">
         {/* La edición: la marca de Liner, el catálogo y la fecha */}
         <div className="flex items-center gap-2 border-b border-border pb-3 font-mono text-[11px] text-muted">
-          <LogoMark size={12} />
+          <span className="inline-flex size-7 items-center justify-center rounded-full border border-sello-ink text-sello-ink"><LogoMark size={12} /></span>
           <span>{catalog}</span>
           <span aria-hidden="true">·</span>
           <span>{heading}</span>
@@ -223,7 +228,7 @@ function InsertContent({
         aria-labelledby="notas-titulo"
         className="scroll-mt-6 px-6 pb-10 pt-8 sm:px-10 sm:pb-12"
       >
-        <h2 id="notas-titulo" className="font-sans text-[13px] font-medium text-muted">
+        <h2 id="notas-titulo" className="font-mono text-[11px] uppercase tracking-[0.16em] text-muted">
           Liner notes
         </h2>
         {NOTES.map(({ key, label }) => (

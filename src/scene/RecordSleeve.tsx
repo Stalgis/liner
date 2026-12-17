@@ -56,10 +56,10 @@ export function RecordSleeve({
       )}
       {failed && <span className="sr-only">{alt}</span>}
 
-      {/* Cartón: un filo apenas más claro y el desgaste de los cantos */}
+      {/* Cartón: la fibra mate y los cantos bajo la lámpara */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 rounded-[2px] shadow-[inset_0_0_0_1px_rgb(255_255_255/0.08),inset_0_0_14px_rgb(40_29_23/0.25)]"
+        className="record-sleeve-finish pointer-events-none absolute inset-0 rounded-[2px]"
       />
     </div>
   )

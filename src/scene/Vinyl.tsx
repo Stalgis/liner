@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { animate, motion, useMotionValue } from 'motion/react'
 import { cn } from '@/lib/utils'
 
 // El disco que sale de la funda. Gira lento como ambiente (nunca indica
@@ -17,6 +18,7 @@ interface VinylProps {
 
 export function Vinyl({ spinning, className }: VinylProps) {
   const ref = useRef<HTMLDivElement>(null)
+  const rotate = useMotionValue(-12)
   const [visible, setVisible] = useState(true)
   const [tabVisible, setTabVisible] = useState(
     () => typeof document === 'undefined' || !document.hidden,
@@ -25,48 +27,55 @@ export function Vinyl({ spinning, className }: VinylProps) {
   useEffect(() => {
     const el = ref.current
     if (!el) return
-    const observer = new IntersectionObserver(([entry]) =>
-      setVisible(entry.isIntersecting),
-    )
-    observer.observe(el)
+    const observer = typeof IntersectionObserver === 'undefined'
+      ? undefined
+      : new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting))
+    observer?.observe(el)
     const onVisibility = () => setTabVisible(!document.hidden)
     document.addEventListener('visibilitychange', onVisibility)
     return () => {
-      observer.disconnect()
+      observer?.disconnect()
       document.removeEventListener('visibilitychange', onVisibility)
     }
   }, [])
 
   const running = spinning && visible && tabVisible
 
+  useEffect(() => {
+    if (!running) return
+
+    const angle = rotate.get() % 360
+    const spin = animate(rotate, [angle, angle + 360], {
+      duration: 28,
+      ease: 'linear',
+      repeat: Infinity,
+    })
+    return () => spin.stop()
+  }, [rotate, running])
+
   return (
     <div
       ref={ref}
       aria-hidden="true"
-      className={cn(
-        'relative aspect-square rounded-full shadow-[0_2px_4px_rgb(0_0_0/0.4),14px_22px_40px_-12px_rgb(0_0_0/0.65)]',
-        className,
-      )}
+      className={cn('vinyl relative aspect-square rounded-full', className)}
     >
-      <div
-        className="grooves spin-slow absolute inset-0 rounded-full"
-        style={{ animationPlayState: running ? 'running' : 'paused' }}
+      <motion.div
+        className="vinyl-grooves absolute inset-0 rounded-full"
+        style={{ rotate }}
       >
         <svg viewBox="0 0 100 100" className="absolute inset-0 h-full w-full">
-          <circle cx="50" cy="50" r="16.5" fill="var(--color-sello)" />
-          <circle cx="50" cy="50" r="15.6" fill="none" stroke="#F2E5CB" strokeOpacity="0.22" strokeWidth="0.3" />
-          {/* La marca impresa, corrida del centro */}
-          <circle cx="50" cy="40.5" r="3.2" fill="none" stroke="#F2E5CB" strokeOpacity="0.85" strokeWidth="1.1" />
-          <rect x="43" y="56" width="14" height="0.9" rx="0.45" fill="#F2E5CB" fillOpacity="0.7" />
-          <rect x="45.5" y="58.6" width="9" height="0.9" rx="0.45" fill="#F2E5CB" fillOpacity="0.45" />
-          {/* El agujero central */}
-          <circle cx="50" cy="50" r="1.4" fill="#0e0a08" />
+          <circle cx="50" cy="50" r="17.8" fill="#782d20" />
+          <circle cx="50" cy="50" r="17.2" fill="var(--color-sello)" />
+          <circle cx="50" cy="50" r="15.8" fill="none" stroke="#F2E5CB" strokeOpacity="0.5" strokeWidth="0.3" />
+          <circle cx="50" cy="50" r="6.1" fill="none" stroke="#622218" strokeOpacity="0.7" strokeWidth="0.23" />
+          <circle cx="50" cy="39.8" r="3.1" fill="none" stroke="#F2E5CB" strokeOpacity="0.95" strokeWidth="0.9" />
+          <circle cx="50" cy="39.8" r="1" fill="#F2E5CB" fillOpacity="0.88" />
+          <path d="M42.6 55.5h14.8m-12.5 2.4h10.2m-8 2.3h5.8" fill="none" stroke="#F2E5CB" strokeLinecap="round" strokeOpacity="0.73" strokeWidth="0.55" />
+          <circle cx="50" cy="50" r="1.5" fill="#21130e" stroke="#55221a" strokeWidth="0.35" />
         </svg>
-      </div>
-      {/* El reflejo de la lámpara (arriba a la izquierda), fijo: un brillo
-          especular en abanico y el canto iluminado de ese lado */}
-      <div className="pointer-events-none absolute inset-0 rounded-full bg-[conic-gradient(from_270deg,transparent_0deg,rgb(242_229_203/0.12)_30deg,transparent_62deg,transparent_180deg,rgb(242_229_203/0.05)_210deg,transparent_242deg)]" />
-      <div className="pointer-events-none absolute inset-0 rounded-full shadow-[inset_1.5px_1.5px_0_rgb(255_236_210/0.35),inset_-1px_-1px_0_rgb(0_0_0/0.6)]" />
+      </motion.div>
+      <div className="vinyl-reflection pointer-events-none absolute inset-0 rounded-full" />
+      <div className="vinyl-rim pointer-events-none absolute inset-0 rounded-full" />
     </div>
   )
 }

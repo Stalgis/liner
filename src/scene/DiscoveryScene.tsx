@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { motion, useAnimate } from 'motion/react'
 import { cn } from '@/lib/utils'
 import { CRATE_STEP, Crate } from './Crate'
@@ -67,22 +67,6 @@ export function DiscoveryScene({
   const [scope, animate] = useAnimate<HTMLDivElement>()
   const slotRef = useRef<HTMLDivElement>(null)
   const crateRef = useRef<HTMLDivElement>(null)
-  const columnRef = useRef<HTMLDivElement>(null)
-  // La columna se ancla solo si entra entera (con margen) en la pantalla.
-  const [pinnable, setPinnable] = useState(false)
-  useEffect(() => {
-    const el = columnRef.current
-    if (!el) return
-    const check = () =>
-      setPinnable(el.offsetHeight > 0 && el.offsetHeight + 48 <= window.innerHeight)
-    const observer = new ResizeObserver(check)
-    observer.observe(el)
-    window.addEventListener('resize', check)
-    return () => {
-      observer.disconnect()
-      window.removeEventListener('resize', check)
-    }
-  }, [])
   const running = useRef<ReturnType<typeof animate> | null>(null)
 
   // La tapa empieza a bajar apenas se conoce, antes de que la funda salga.
@@ -125,7 +109,7 @@ export function DiscoveryScene({
     // La hoja arranca entera detrás de la funda: corrida su ancho más el
     // espacio entre las columnas (en mobile, hacia arriba).
     const hidden = wide
-      ? -(sheet.offsetWidth + size * 0.3)
+      ? -(sheet.offsetWidth + size * 0.44)
       : -Math.max(size * 0.9, 200)
     const sheetFrom = wide ? { x: [hidden, 0] } : { y: [hidden, 0] }
     vinyl.style.opacity = '0'
@@ -137,7 +121,7 @@ export function DiscoveryScene({
       move.style.opacity = '0'
       running.current = animate([
         [move, { opacity: [0, 1], y: [12, 0] }, { duration: 0.3, ease: OUT }],
-        [vinyl, { opacity: [0, 1], x: ['-48%', '0%'] }, { duration: 0.5, at: 0.1, ease: OUT }],
+        [vinyl, { opacity: [0, 1], x: ['-60%', '0%'] }, { duration: 0.5, at: 0.1, ease: OUT }],
         [sheet, sheetFrom, { duration: 0.5, at: 0.15, ease: OUT }],
       ])
       return
@@ -169,7 +153,7 @@ export function DiscoveryScene({
       // 1150–1350 ms: al apoyarse, la sombra vuelve al contacto
       [shadow, { opacity: 1, scale: 1, y: '0%' }, { duration: 0.25, at: 1.15, ease: OUT }],
       // 1050–1650 ms: el disco sale de adentro de la funda
-      [vinyl, { opacity: [0, 1], x: ['-48%', '0%'] }, { duration: 0.6, at: 1.05, ease: OUT }],
+      [vinyl, { opacity: [0, 1], x: ['-60%', '0%'] }, { duration: 0.6, at: 1.05, ease: OUT }],
       // 1150–1800 ms: la hoja sale desde atrás de la tapa
       [sheet, sheetFrom, { duration: 0.65, at: 1.15, ease: OUT }],
     ])
@@ -196,7 +180,7 @@ export function DiscoveryScene({
       className={cn(
         // La funda (y la batea) se achican si la pantalla es baja, para que
         // la batea, "Buscando tu disco…" y la pausa entren a la vista.
-        'relative isolate grid grid-cols-1 [--lift:calc(var(--sleeve)*0.3)] [--sleeve:min(78vw,360px,calc((100svh-250px)/1.55))] lg:grid-cols-[var(--sleeve)_minmax(0,1fr)] lg:gap-x-[calc(var(--sleeve)*0.3)] lg:[--sleeve:min(clamp(380px,32vw,460px),calc((100svh-230px)/1.5))]',
+        'relative isolate grid grid-cols-1 [--lift:calc(var(--sleeve)*0.3)] [--sleeve:clamp(150px,60vw,min(360px,calc((100svh-250px)/1.55)))] lg:grid-cols-[var(--sleeve)_minmax(0,1fr)] lg:gap-x-[calc(var(--sleeve)*0.44)] lg:[--sleeve:clamp(220px,30vw,min(410px,calc((100svh-230px)/1.5)))]',
         !settled && !errorCompact && 'min-h-[calc(var(--lift)+var(--sleeve)*1.2+8rem)]',
       )}
     >
@@ -236,51 +220,45 @@ export function DiscoveryScene({
         </motion.div>
       )}
 
-      {/* ---- La columna de la funda: la tapa con su disco y, debajo, el
-          dorso. En escritorio y en reposo acompaña la lectura (sticky) si
-          entra entera en la pantalla; si la lista es larga, no se ancla
-          para que se pueda llegar a todas las canciones. En mobile la
-          columna se disuelve (contents) y el dorso va al final. ---- */}
-      <div
-        ref={columnRef}
-        className={cn(
-          'contents lg:col-start-1 lg:row-start-1 lg:block lg:self-start',
-          settled && pinnable && 'lg:sticky lg:top-6',
-        )}
-      >
-      <div
-        ref={slotRef}
-        className={cn(
-          'relative mx-auto aspect-square w-[var(--sleeve)] lg:mx-0',
-          errorCompact && 'hidden',
-        )}
-      >
-        {objects && sleeve && (
-          <>
-            {/* El disco: detrás de la funda, asoma un tercio */}
-            <div
-              data-s="vinyl"
-              className="absolute left-[44%] top-[3%] z-[15] w-[92%]"
-            >
-              <Vinyl spinning={settled && !still} />
-            </div>
-
-            {/* La funda: traslado, giro y sombra en planos separados */}
-            <div data-s="move" className="absolute inset-0 z-20">
-              <div
-                data-s="shadow"
-                aria-hidden="true"
-                className="absolute inset-0 rounded-[2px] shadow-[0_2px_3px_rgb(0_0_0/0.5),14px_24px_40px_-12px_rgb(0_0_0/0.7)]"
-              />
-              <div className="absolute inset-0 [perspective:2400px] [perspective-origin:50%_-40%]">
-                <div data-s="tilt" className="absolute inset-0 origin-bottom">
-                  <RecordSleeve {...sleeve} className="h-full w-full" />
+      {/* El espacio flexible limita el recorrido de la tapa antes de la
+          lista. En móvil la hoja se intercala entre tapa y canciones. */}
+      <div className="contents lg:col-start-1 lg:row-start-1 lg:flex lg:flex-col">
+        <div className={cn("contents lg:block lg:flex-1", back && "lg:max-h-[calc(var(--sleeve)+22svh)]")}>
+          <div
+            ref={slotRef}
+            className={cn(
+              'relative mx-auto aspect-square w-[var(--sleeve)] left-[calc(var(--sleeve)*-0.26)] lg:left-0 lg:mx-0',
+              settled && 'lg:sticky lg:top-6',
+              errorCompact && 'hidden',
+            )}
+          >
+            {objects && sleeve && (
+              <>
+                {/* El disco: detrás de la funda, deja ver la etiqueta */}
+                <div
+                  data-s="vinyl"
+                  className="absolute left-[64%] top-[5%] z-[15] w-[88%]"
+                >
+                  <Vinyl spinning={settled && !still} />
                 </div>
-              </div>
-            </div>
-          </>
-        )}
-      </div>
+
+                {/* La funda: traslado, giro y sombra en planos separados */}
+                <div data-s="move" className="absolute inset-0 z-20">
+                  <div
+                    data-s="shadow"
+                    aria-hidden="true"
+                    className="absolute inset-0 rounded-[2px] shadow-[0_2px_3px_rgb(0_0_0/0.5),14px_24px_40px_-12px_rgb(0_0_0/0.7)]"
+                  />
+                  <div className="absolute inset-0 [perspective:2400px] [perspective-origin:50%_-40%]">
+                    <div data-s="tilt" className="absolute inset-0 origin-bottom">
+                      <RecordSleeve {...sleeve} className="h-full w-full" />
+                    </div>
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
 
         {/* ---- El dorso de la funda ---- */}
         {back && settled && (
@@ -298,7 +276,7 @@ export function DiscoveryScene({
           // no cortar nada: lo que estaba debajo de la funda se despliega.
           <div
             className={cn(
-              'pt-6 lg:-ml-[calc(var(--sleeve)*0.3)] lg:pl-[calc(var(--sleeve)*0.3)] lg:pt-[calc(var(--sleeve)*0.04)]',
+              'pt-6 lg:-ml-[calc(var(--sleeve)*0.44)] lg:pl-[calc(var(--sleeve)*0.44)] lg:pt-[calc(var(--sleeve)*0.04)]',
               !settled &&
                 (wide
                   ? '[clip-path:inset(-40px_-80px_calc(100%-var(--sleeve))_0)]'

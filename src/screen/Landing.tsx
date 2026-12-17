@@ -64,7 +64,7 @@ function Landing({ onEnter }: LandingProps) {
               Descubrir mi disco
               <ArrowUpRight aria-hidden="true" />
             </Button>
-            <p className="text-[15px] text-text [text-shadow:0_0_10px_rgb(18_14_11/0.95),0_0_22px_rgb(18_14_11/0.9)]">
+            <p className="relative isolate text-[15px] text-text before:absolute before:-inset-1 before:-z-10 before:bg-sombra/65 before:blur-md [text-shadow:0_0_10px_rgb(18_14_11/0.95),0_0_22px_rgb(18_14_11/0.9)]">
               Te mandamos un enlace a tu email para entrar.
             </p>
           </div>

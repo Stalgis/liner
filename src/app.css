@@ -149,30 +149,52 @@
   background-repeat: repeat-y;
 }
 
-/* El vinilo: surcos concéntricos. Gira solo este plano; el reflejo de la
-   lámpara va en otra capa, quieta. */
-@utility grooves {
+.vinyl {
+  background: #0d0a09;
+  box-shadow:
+    0 1px 0 1px #0b0807,
+    0 4px 6px rgb(0 0 0 / 0.65),
+    14px 22px 34px -15px rgb(0 0 0 / 0.78);
+}
+
+/* El surco de salida y las bandas entre pistas cortan la trama fina. */
+.vinyl-grooves {
   background:
-    /* el borde, con espesor */
-    radial-gradient(circle at center, transparent 0 69.2%, rgb(255 240 220 / 0.10) 69.4% 69.8%, transparent 70%),
-    /* las separaciones entre pistas: anillos lisos, un poco más claros */
-    radial-gradient(circle at center, transparent 0 33.5%, rgb(255 240 220 / 0.05) 33.6% 34.6%, transparent 34.7% 44%, rgb(255 240 220 / 0.06) 44.1% 44.9%, transparent 45% 52.5%, rgb(255 240 220 / 0.05) 52.6% 53.3%, transparent 53.4% 61%, rgb(255 240 220 / 0.06) 61.1% 61.8%, transparent 61.9%),
-    repeating-radial-gradient(circle at center, #121010 0 1px, #1a1715 1px 2.5px, #141211 2.5px 3.5px);
+    radial-gradient(circle closest-side,
+      #171211 0 40%, #32231c 40.4%, transparent 41% 54%,
+      #352922 54.5%, #1a1411 55.7%, transparent 56.5% 66%,
+      #342821 66.6%, #1a1411 67.7%, transparent 68.5% 78.6%,
+      #3a2a21 79.2%, #1a1411 80%, transparent 80.7% 89%,
+      #33271e 89.6%, #181311 90.5%, transparent 91% 96.7%,
+      #362820 97.2%, #100d0c 98%, #211913 99.5%),
+    repeating-radial-gradient(circle closest-side,
+      #14110f 0 0.65px, #30251f 0.9px, #1b1714 1.15px, #12100e 1.8px);
 }
 
-/* El vinilo gira lento, una vuelta cada 28 s. Nunca indica reproducción. */
-@keyframes spin-slow {
-  to {
-    transform: rotate(360deg);
-  }
+.vinyl-reflection {
+  background:
+    conic-gradient(from -90deg,
+      transparent 0deg, rgb(255 208 151 / 0.09) 14deg,
+      rgb(255 218 177 / 0.44) 31deg, rgb(185 114 63 / 0.16) 49deg,
+      transparent 65deg 179deg, rgb(184 101 56 / 0.1) 196deg,
+      rgb(247 187 125 / 0.25) 208deg, transparent 237deg);
+  mask-image: radial-gradient(circle closest-side, transparent 34%, #000 36%);
 }
 
-@utility spin-slow {
-  animation: spin-slow 28s linear infinite;
+.vinyl-rim {
+  box-shadow:
+    inset 1px 1px 0 rgb(255 221 179 / 0.51),
+    inset -1px -1px 1px rgb(0 0 0 / 0.78);
+}
 
-  @media (prefers-reduced-motion: reduce) {
-    animation: none;
-  }
+.record-sleeve-finish {
+  background:
+    linear-gradient(135deg, rgb(255 220 178 / 0.16), transparent 44%, rgb(35 19 12 / 0.28)),
+    repeating-linear-gradient(110deg, rgb(253 224 177 / 0.045) 0 1px, transparent 1px 3px);
+  box-shadow:
+    inset 1px 1px 1px rgb(250 222 187 / 0.65),
+    inset -2px -2px 0 rgb(45 29 19 / 0.43),
+    inset 0 0 15px rgb(46 28 17 / 0.27);
 }
 
 /* Entrada de la landing: el contenido sube apenas y aparece. */

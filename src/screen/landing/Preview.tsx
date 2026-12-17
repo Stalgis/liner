@@ -20,11 +20,11 @@ export function Preview() {
   return (
     <figure
       aria-label={`Ejemplo de Descubrimiento del día: ${pick.album}, de ${pick.artist}`}
-      className="relative mx-auto w-full max-w-[620px] [--sleeve:min(66vw,400px)] lg:ml-auto lg:mr-0"
+      className="relative mx-auto w-full max-w-[620px] lg:ml-auto lg:mr-0"
     >
       {/* La funda, apenas girada, con el disco asomando a la derecha */}
-      <div className="relative ml-auto mr-[14%] w-[var(--sleeve)] rotate-[1.5deg] lg:mr-[16%]">
-        <div className="absolute left-[44%] top-[3%] w-[92%]">
+      <div className="relative ml-[1%] w-[64%] rotate-[1.5deg]">
+        <div className="absolute left-[64%] top-[5%] w-[88%]">
           <Vinyl spinning={!still} />
         </div>
         <div className="relative z-10 shadow-[0_2px_3px_rgb(0_0_0/0.5),14px_24px_40px_-12px_rgb(0_0_0/0.7)]">
@@ -38,7 +38,7 @@ export function Preview() {
       </div>
 
       {/* La nota cruza la esquina de abajo de la funda */}
-      <div className="relative z-20 -mt-[18%] mr-auto w-[min(100%,400px)] -rotate-[0.6deg] sm:ml-[4%]">
+      <div className="relative z-20 -mt-[12%] mr-auto w-[min(100%,400px)] -rotate-[0.6deg] sm:ml-[4%]">
         <Insert>
           <div className="px-6 pb-4 pt-5 sm:px-7">
             <p className="flex items-center gap-2 font-mono text-[11px] text-muted">
