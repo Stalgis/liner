@@ -1,0 +1,29 @@
+# Corre en cada PR (sobre la mezcla del PR con main) y en cada push a main.
+# Es el chequeo que se marca como obligatorio en la protección de main.
+name: check
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Tipos
+        run: npx tsc -b
+      - name: Tests
+        run: npm test
+      - name: Lint
+        run: npm run lint
