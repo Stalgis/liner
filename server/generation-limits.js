@@ -17,8 +17,8 @@
 
 import { createClient } from '@supabase/supabase-js'
 
-export const LIMITE_POR_USUARIO = 5
-export const LIMITE_GLOBAL = 100
+export const LIMITE_POR_USUARIO = 2
+export const LIMITE_GLOBAL = 30
 
 const supabase =
   process.env.SUPABASE_URL && process.env.SUPABASE_SECRET_KEY

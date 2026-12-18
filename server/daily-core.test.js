@@ -454,14 +454,14 @@ function useNoAlbums() {
   network.spotify.catalog = {}
 }
 
-test('un usuario tiene 5 Generaciones por día: la 6.ª es un 429 sin llamar a Claude', async () => {
+test('un usuario tiene 2 Generaciones por día: la 3.ª es un 429 sin llamar a Claude', async () => {
   useNoAlbums()
-  for (let i = 1; i <= 5; i++) {
-    const { status } = await askDaily('five-per-day')
+  for (let i = 1; i <= 2; i++) {
+    const { status } = await askDaily('two-per-day')
     assert.equal(status, 422, `Generación ${i}`)
   }
 
-  const { status, body, claudeCalls } = await countClaudeCalls(() => askDaily('five-per-day'))
+  const { status, body, claudeCalls } = await countClaudeCalls(() => askDaily('two-per-day'))
 
   assert.equal(status, 429)
   assert.equal(body.error, 'Por hoy ya generaste varios descubrimientos. Volvé mañana.')
@@ -470,7 +470,7 @@ test('un usuario tiene 5 Generaciones por día: la 6.ª es un 429 sin llamar a C
 
 test('el tope de un usuario no afecta a los demás', async () => {
   useNoAlbums()
-  for (let i = 0; i < 5; i++) await askDaily('heavy-user')
+  for (let i = 0; i < 2; i++) await askDaily('heavy-user')
 
   useVashti()
   const { status } = await askDaily('other-user')
@@ -478,8 +478,8 @@ test('el tope de un usuario no afecta a los demás', async () => {
   assert.equal(status, 200)
 })
 
-test('con 100 Generaciones en el día de todo Liner, nadie más genera', async () => {
-  network.supabase.rows = Array.from({ length: 100 }, (_, i) => ({
+test('con 30 Generaciones en el día de todo Liner, nadie más genera', async () => {
+  network.supabase.rows = Array.from({ length: 30 }, (_, i) => ({
     id: i + 1,
     usuario: `someone-${i}`,
     resultado: 'ok',
@@ -526,8 +526,8 @@ test('cada Generación queda anotada con cómo terminó y a nombre del usuario d
   )
   assert.deepEqual(network.supabase.rpcCalls[0], {
     p_usuario: 'outcome-user',
-    p_tope_usuario: 5,
-    p_tope_global: 100,
+    p_tope_usuario: 2,
+    p_tope_global: 30,
   })
 })
 
