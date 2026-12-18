@@ -1,6 +1,6 @@
 # Coding standards
 
-Reglas de criterio para revisar cambios. Lo mecánico ya lo chequea `npm run lint`, `npm test`, `npm run build` y `scripts/check-migrations.mjs` (todo corre en CI).
+Reglas de criterio para revisar cambios. Lo mecánico ya lo chequea `npm run lint`, `npm test`, `npm run build` y `scripts/check-migrations.mjs` (todo corre en `.github/workflows/check.yml`).
 
 ## Endpoints (`api/`, `server/`)
 
