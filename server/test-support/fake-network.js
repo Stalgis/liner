@@ -68,10 +68,17 @@ const base64url = (data) =>
 
 // Token de sesión de Liner para `userId` (el `sub`, como el id de auth.users).
 // options.expired: vencido hace una hora. options.forged: firmado con otra
-// clave (de otro proyecto, o inventado).
-export async function linerTokenFor(userId, { expired = false, forged = false } = {}) {
+// clave (de otro proyecto, o inventado). options.claims: reemplaza claims del
+// payload (un valor undefined la saca). options.kid: otro id de clave en el
+// header (null = sin kid).
+export async function linerTokenFor(
+  userId,
+  { expired = false, forged = false, claims = {}, kid = LINER_KID } = {},
+) {
   const now = Math.floor(Date.now() / 1000)
-  const header = base64url(JSON.stringify({ alg: 'ES256', typ: 'JWT', kid: LINER_KID }))
+  const header = base64url(
+    JSON.stringify({ alg: 'ES256', typ: 'JWT', ...(kid === null ? {} : { kid }) }),
+  )
   const payload = base64url(
     JSON.stringify({
       sub: userId,
@@ -80,6 +87,7 @@ export async function linerTokenFor(userId, { expired = false, forged = false } 
       iss: `${FAKE_SUPABASE_URL}/auth/v1`,
       iat: now - 60,
       exp: expired ? now - 3600 : now + 3600,
+      ...claims,
     }),
   )
   const key = (forged ? strangerKeys : linerKeys).privateKey
@@ -216,6 +224,8 @@ export function installFakeNetwork() {
       // Si es true, Supabase responde a todo menos a las claves públicas
       // (JWKS): el login se puede verificar pero la base no anda.
       dbUnreachable: false,
+      // Pedidos a GET /auth/v1/user (verificación del token en el server).
+      userChecks: 0,
     },
   }
 
@@ -337,6 +347,14 @@ export function installFakeNetwork() {
 
       if (url.pathname === '/auth/v1/.well-known/jwks.json') {
         return json({ keys: [linerJwk] })
+      }
+
+      // GET /auth/v1/user: supabase-js lo usa si no puede verificar la firma
+      // con las claves públicas (token sin kid o con una clave desconocida).
+      // El Supabase falso no reconoce ninguno de esos tokens.
+      if (url.pathname === '/auth/v1/user') {
+        network.supabase.userChecks += 1
+        return json({ code: 403, error_code: 'bad_jwt', msg: 'invalid JWT' }, 403)
       }
 
       if (network.supabase.dbUnreachable) throw new TypeError('fetch failed')
