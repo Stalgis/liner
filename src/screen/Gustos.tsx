@@ -24,7 +24,17 @@ interface GustosProps {
 // si quiere, una Preferencia. Pantalla funcional: el diseño final lo pule la
 // rama de identidad visual.
 function Gustos({ state, onDone }: GustosProps) {
-  const { gustos, preferencia, error, add, remove, setPreferencia } = state
+  const {
+    gustos,
+    preferencia,
+    error,
+    add,
+    remove,
+    setPreferencia,
+    isAdding,
+    isRemoving,
+    addingCount,
+  } = state
   const [tipo, setTipo] = useState<TipoGusto>('artista')
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<ResultadoBusqueda[]>([])
@@ -61,6 +71,9 @@ function Gustos({ state, onDone }: GustosProps) {
 
   const chosen = new Set(gustos.map((g) => `${g.tipo}:${g.spotifyId}`))
   const full = gustos.length >= MAX_GUSTOS
+  // Para deshabilitar "agregar" cuentan también los que están en camino: si
+  // hay 9 y uno se está guardando, no hay lugar para otro.
+  const noRoom = gustos.length + addingCount >= MAX_GUSTOS
   const missing = Math.max(0, MIN_GUSTOS - gustos.length)
 
   return (
@@ -89,7 +102,12 @@ function Gustos({ state, onDone }: GustosProps) {
         ) : (
           <ul className="flex flex-wrap gap-2">
             {gustos.map((g) => (
-              <GustoChip key={g.id} gusto={g} onRemove={() => remove(g.id)} />
+              <GustoChip
+                key={g.id}
+                gusto={g}
+                removing={isRemoving(g.id)}
+                onRemove={() => remove(g.id)}
+              />
             ))}
           </ul>
         )}
@@ -145,6 +163,11 @@ function Gustos({ state, onDone }: GustosProps) {
         <ul className="flex flex-col divide-y divide-border">
           {results.map((r) => {
             const already = chosen.has(`${r.tipo}:${r.spotifyId}`)
+            const adding = isAdding(r)
+            // aria-disabled en vez de disabled: un botón `disabled` pierde el
+            // foco, y quien usa teclado quedaría tirado al principio de la
+            // página justo después de agregar. El clic se ignora a mano.
+            const blocked = already || adding || noRoom
             return (
               <li key={r.spotifyId} className="flex items-center gap-3 py-2">
                 <Thumb src={r.imagenUrl} round={r.tipo === 'artista'} />
@@ -157,9 +180,15 @@ function Gustos({ state, onDone }: GustosProps) {
                 <Button
                   variant="outline"
                   size="default"
-                  disabled={already || full}
-                  onClick={() => add(r)}
-                  aria-label={`Agregar ${r.nombre}`}
+                  aria-disabled={blocked}
+                  aria-busy={adding}
+                  onClick={() => {
+                    if (!blocked) add(r)
+                  }}
+                  aria-label={
+                    already ? `${r.nombre}: elegido` : `Agregar ${r.nombre}`
+                  }
+                  className="aria-disabled:cursor-default aria-disabled:opacity-50 aria-disabled:hover:bg-transparent aria-disabled:active:scale-100"
                 >
                   {already ? 'Elegido' : <Plus />}
                 </Button>
@@ -222,7 +251,16 @@ function Gustos({ state, onDone }: GustosProps) {
   )
 }
 
-function GustoChip({ gusto, onRemove }: { gusto: Gusto; onRemove: () => void }) {
+function GustoChip({
+  gusto,
+  removing,
+  onRemove,
+}: {
+  gusto: Gusto
+  // Mientras se está sacando: el botón avisa que está ocupado e ignora clics.
+  removing: boolean
+  onRemove: () => void
+}) {
   return (
     <li className="flex items-center gap-2 rounded-lg border border-border bg-surface py-1 pl-1 pr-2">
       <Thumb src={gusto.imagenUrl} round={gusto.tipo === 'artista'} small />
@@ -232,9 +270,13 @@ function GustoChip({ gusto, onRemove }: { gusto: Gusto; onRemove: () => void }) 
       </span>
       <button
         type="button"
-        onClick={onRemove}
+        onClick={() => {
+          if (!removing) onRemove()
+        }}
         aria-label={`Sacar ${gusto.nombre}`}
-        className="inline-flex size-8 items-center justify-center rounded-full text-subdued hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        aria-disabled={removing}
+        aria-busy={removing}
+        className="inline-flex size-8 items-center justify-center rounded-full text-subdued hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-disabled:cursor-default aria-disabled:opacity-50"
       >
         <X className="size-3.5" />
       </button>
