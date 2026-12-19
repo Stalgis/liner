@@ -100,12 +100,15 @@ function Gustos({ state, onDone }: GustosProps) {
         <h2 id="buscar" className="sr-only">
           Buscar
         </h2>
-        <div role="tablist" aria-label="Qué buscar" className="flex gap-2">
+        {/* Dos botones de alternar (aria-pressed), como los de idioma más
+            abajo. Antes eran role="tab", pero un tab promete un panel asociado
+            y navegación con flechas que acá no hay: la lista de resultados es
+            una sola y solo cambia qué se busca. */}
+        <div role="group" aria-label="Qué buscar" className="flex gap-2">
           {(['artista', 'album'] as const).map((t) => (
             <Button
               key={t}
-              role="tab"
-              aria-selected={tipo === t}
+              aria-pressed={tipo === t}
               variant={tipo === t ? 'default' : 'outline'}
               size="default"
               onClick={() => setTipo(t)}
