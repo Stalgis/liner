@@ -1,14 +1,21 @@
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import Landing from './screen/Landing'
 import Login from './screen/Login'
 import Gustos from './screen/Gustos'
 import { AccountMenu, DailyDiscovery, ConnectSpotify, Logo } from './components'
 import { Counter } from './scene/Counter'
-import { DevScene } from './scene/DevScene'
 import { devSceneCase } from './scene/devScenario'
 import { useAuth, useGustos, useSpotifyAuth } from './hooks'
 import { MIN_GUSTOS } from './lib/gustos'
+
+// La escena de prueba (?escena=lenta, etc.) es solo de desarrollo. Con
+// import() dinámico detrás de import.meta.env.DEV, en producción la rama es
+// `null` y Vite ni siquiera genera el chunk: no depende de que el minificador
+// adivine que el import estático quedó sin usar.
+const DevScene = import.meta.env.DEV
+  ? lazy(() => import('./scene/DevScene').then((m) => ({ default: m.DevScene })))
+  : null
 
 function App() {
   // Dos sesiones distintas (ver ADR 0001):
@@ -20,7 +27,13 @@ function App() {
 
   // Datos de prueba aislados (solo en desarrollo): ?escena=lenta, etc.
   const devCase = import.meta.env.DEV ? devSceneCase() : null
-  if (devCase) return <DevScene scenario={devCase} />
+  if (devCase && DevScene) {
+    return (
+      <Suspense fallback={<Loading />}>
+        <DevScene scenario={devCase} />
+      </Suspense>
+    )
+  }
 
   // 1. Mientras resolvemos las sesiones.
   if (auth.loading || spotify.loading) return <Loading />
