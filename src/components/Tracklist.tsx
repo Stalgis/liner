@@ -5,7 +5,7 @@ import {
   fetchAlbumTracks,
   formatDuration,
   geniusSearchUrl,
-  getToken,
+  withSpotifyToken,
 } from '../lib'
 import type { Track } from '../types'
 import { cn } from '@/lib/utils'
@@ -38,11 +38,14 @@ export function Tracklist({
   useEffect(() => {
     if (initialTracks) return
     const albumId = albumIdFromUrl(spotifyUrl)
-    const token = getToken()
-    if (!albumId || !token) return
+    if (!albumId) return
 
+    // withSpotifyToken renueva el token si pasó la hora (y ante un 401), así
+    // la lista no desaparece con la pestaña abierta mucho tiempo.
     const controller = new AbortController()
-    fetchAlbumTracks(token, albumId, controller.signal)
+    withSpotifyToken((token) =>
+      fetchAlbumTracks(token, albumId, controller.signal),
+    )
       .then(setTracks)
       .catch((err) => {
         if (!controller.signal.aborted) console.error('[Tracklist]', err)

@@ -349,7 +349,12 @@ export async function fetchAlbumTracks(
     `https://api.spotify.com/v1/albums/${albumId}/tracks?limit=50`,
     { headers: { Authorization: `Bearer ${token}` }, signal },
   )
-  if (!res.ok) throw new Error(`No se pudo leer la lista de canciones: ${res.status}`)
+  // Con el status adentro, withSpotifyToken puede renovar ante un 401.
+  if (!res.ok)
+    throw new SpotifyApiError(
+      `No se pudo leer la lista de canciones: ${res.status}`,
+      res.status,
+    )
   const data = await res.json()
   return (data.items ?? []).map(
     (t: {
