@@ -102,6 +102,18 @@ export function spotifyArtist({ id, name, image = true }) {
   }
 }
 
+// Un pedido que nunca responde (servidor colgado). Solo termina si quien lo
+// hizo lo cancela con su AbortSignal: así probamos que el código pone
+// timeouts. Sin signal, la promesa queda pendiente para siempre (el bug).
+function hangUntilAborted(init) {
+  return new Promise((_, reject) => {
+    const signal = init.signal
+    if (!signal) return
+    if (signal.aborted) return reject(signal.reason)
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+  })
+}
+
 const json = (body, status = 200) =>
   new Response(JSON.stringify(body), {
     status,
@@ -122,6 +134,8 @@ export function installFakeNetwork() {
       // Si es un número, la API de Anthropic responde con ese error HTTP
       // (usar códigos que el SDK no reintenta, como 400).
       httpError: null,
+      // Si es true, la API de Anthropic nunca responde (ver hangUntilAborted).
+      hang: false,
       // Cuerpos de los pedidos a /v1/messages, en orden.
       requests: [],
     },
@@ -132,9 +146,12 @@ export function installFakeNetwork() {
       status: 200,
       // Si es true, las búsquedas fallan como si no hubiera red.
       unreachable: false,
+      // Si es true, las búsquedas nunca responden (ver hangUntilAborted).
+      hang: false,
       // Lo mismo para GET /v1/me (quién es el dueño del token).
       meStatus: 200,
       meUnreachable: false,
+      meHang: false,
       // Artistas buscados, en orden.
       searches: [],
     },
@@ -151,6 +168,8 @@ export function installFakeNetwork() {
       searches: [],
       // Código de estado de las búsquedas (200 = normal).
       status: 200,
+      // Si es true, Spotify nunca responde, ni al token ni a las búsquedas.
+      hang: false,
     },
     supabase: {
       // La tabla `generaciones`: { id, usuario, resultado }. Todas cuentan
@@ -174,6 +193,7 @@ export function installFakeNetwork() {
     if (url.hostname === 'api.anthropic.com') {
       const body = JSON.parse(init.body)
       network.claude.requests.push(body)
+      if (network.claude.hang) return hangUntilAborted(init)
       if (network.claude.httpError) {
         return json(
           {
@@ -209,6 +229,7 @@ export function installFakeNetwork() {
 
     if (url.hostname === 'api.spotify.com' && url.pathname === '/v1/me') {
       if (network.spotify.meUnreachable) throw new TypeError('fetch failed')
+      if (network.spotify.meHang) return hangUntilAborted(init)
       if (network.spotify.meStatus !== 200) {
         return json({ error: { status: network.spotify.meStatus } }, network.spotify.meStatus)
       }
@@ -227,6 +248,7 @@ export function installFakeNetwork() {
         .toString()
         .split(':')
       network.spotifyApp.tokenRequests.push({ clientId, clientSecret })
+      if (network.spotifyApp.hang) return hangUntilAborted(init)
       const grant = new URLSearchParams(String(init.body)).get('grant_type')
       if (network.spotifyApp.tokenStatus !== 200 || grant !== 'client_credentials') {
         return json({ error: 'invalid_client' }, network.spotifyApp.tokenStatus)
@@ -243,6 +265,7 @@ export function installFakeNetwork() {
         type,
         limit: Number(url.searchParams.get('limit')),
       })
+      if (network.spotifyApp.hang) return hangUntilAborted(init)
       if (network.spotifyApp.status !== 200) {
         return json({ error: { status: network.spotifyApp.status } }, network.spotifyApp.status)
       }
@@ -253,6 +276,7 @@ export function installFakeNetwork() {
       if (network.spotify.unreachable) throw new TypeError('fetch failed')
       const artist = /artist:"(.*)"/.exec(url.searchParams.get('q'))?.[1]
       network.spotify.searches.push(artist)
+      if (network.spotify.hang) return hangUntilAborted(init)
       if (network.spotify.status !== 200) {
         return json({ error: { status: network.spotify.status } }, network.spotify.status)
       }

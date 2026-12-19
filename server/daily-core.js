@@ -9,8 +9,28 @@ import { startGeneration } from './generation-limits.js'
 import { verifyLinerToken } from './liner-auth.js'
 import { readDiscoteca, saveToDiscoteca } from './discoteca.js'
 
+// Límites de tiempo. Vercel corta la función a los 60 s (maxDuration en
+// vercel.json) y, cuando corta, no corre NADA más: ni el slot.finish() que
+// anota cómo terminó la Generación (la fila queda "en_curso" y le gasta el
+// cupo del día al usuario), ni la respuesta con un error claro. Por eso
+// cortamos nosotros antes, con margen.
+// Es un objeto exportado (y no constantes sueltas) para que los tests puedan
+// achicar los tiempos y probar los cortes sin esperar de verdad.
+export const timeouts = {
+  // Cada pedido a Spotify. Una búsqueda normal tarda menos de 1 s.
+  spotifyMs: 8_000,
+  // Toda la Generación: candidatos (Claude) + discos (Spotify) + Liner notes
+  // (Claude). Lo normal son ~15 s. Deja ~15 s de margen para lo que pasa
+  // antes (login, Discoteca, límite diario) y para anotar el resultado.
+  generationMs: 45_000,
+}
+
 // El SDK toma la API key de process.env.ANTHROPIC_API_KEY automáticamente.
-const anthropic = new Anthropic()
+// Sus valores por defecto (10 minutos de timeout y 2 reintentos) no entran en
+// los 60 s de Vercel: bajamos el timeout por intento y dejamos UN reintento,
+// que sirve para un error pasajero (ej. 529 "overloaded"). Igual, cada
+// llamada recibe además el corte de toda la Generación (ver askClaude).
+const anthropic = new Anthropic({ timeout: 40_000, maxRetries: 1 })
 
 // OJO (serverless): estos Map viven EN MEMORIA del proceso. En Vercel cada
 // invocación puede caer en una instancia distinta y las instancias se apagan,
@@ -107,7 +127,7 @@ function pickEdition(editions) {
 // Devuelve uno de:
 //   { ok: true, albums: [{ id, album, artist, releaseDate, coverUrl, spotifyUrl }] }
 //   { ok: false, reason: 'expired' | 'spotify_error' }
-async function fetchArtistAlbums(artist, token) {
+async function fetchArtistAlbums(artist, token, signal) {
   // Sacamos comillas para no romper la sintaxis de los filtros de búsqueda.
   const q = encodeURIComponent(`artist:"${artist.replace(/"/g, '')}"`)
 
@@ -115,7 +135,7 @@ async function fetchArtistAlbums(artist, token) {
   try {
     res = await fetch(
       `https://api.spotify.com/v1/search?q=${q}&type=album&limit=10`,
-      { headers: { Authorization: `Bearer ${token}` } },
+      { headers: { Authorization: `Bearer ${token}` }, signal: spotifySignal(signal) },
     )
   } catch (err) {
     console.error('[fetchArtistAlbums] sin respuesta de Spotify:', err.message)
@@ -160,6 +180,14 @@ async function fetchArtistAlbums(artist, token) {
   return { ok: true, albums }
 }
 
+// Señal para un pedido a Spotify: se corta a los timeouts.spotifyMs, o antes
+// si se corta toda la Generación (`generationSignal`, opcional). Sin esto, un
+// fetch que nunca responde espera para siempre.
+function spotifySignal(generationSignal) {
+  const own = AbortSignal.timeout(timeouts.spotifyMs)
+  return generationSignal ? AbortSignal.any([own, generationSignal]) : own
+}
+
 // Saca el primer objeto JSON del texto de una respuesta de Claude.
 // Devuelve el objeto, o null si no hay JSON válido.
 function parseJson(response) {
@@ -177,17 +205,22 @@ function parseJson(response) {
 }
 
 // Llama a Claude y loguea tokens y tiempo (para comparar costos entre modelos).
-async function askClaude(label, { system, content, maxTokens }) {
+// `signal` corta la llamada (y su reintento) si se vence el tiempo de toda
+// la Generación.
+async function askClaude(label, { system, content, maxTokens, signal }) {
   const started = Date.now()
-  const response = await anthropic.messages.create({
-    model: MODEL,
-    max_tokens: maxTokens,
-    // effort 'low' recorta el "pensamiento": más rápido y más barato.
-    thinking: { type: 'adaptive' },
-    output_config: { effort: 'low' },
-    system,
-    messages: [{ role: 'user', content }],
-  })
+  const response = await anthropic.messages.create(
+    {
+      model: MODEL,
+      max_tokens: maxTokens,
+      // effort 'low' recorta el "pensamiento": más rápido y más barato.
+      thinking: { type: 'adaptive' },
+      output_config: { effort: 'low' },
+      system,
+      messages: [{ role: 'user', content }],
+    },
+    { signal },
+  )
   const { input_tokens, output_tokens } = response.usage
   console.log(
     `[claude] ${label}: model=${response.model} in=${input_tokens} out=${output_tokens} ${Date.now() - started}ms`,
@@ -250,6 +283,7 @@ const MAX_TASTE_ITEMS = 20
 const MAX_TEXT_LENGTH = 200
 
 const INTERNAL_ERROR = 'Algo salió mal armando tu descubrimiento. Probá de nuevo.'
+const TIMEOUT_ERROR = 'Tardamos demasiado en armar tu descubrimiento. Probá de nuevo.'
 
 // Lista de textos cortos: descarta lo que no sea string, recorta y limita.
 function cleanList(value, maxItems) {
@@ -278,6 +312,7 @@ async function fetchSpotifyUserId(token) {
   try {
     res = await fetch('https://api.spotify.com/v1/me', {
       headers: { Authorization: `Bearer ${token}` },
+      signal: spotifySignal(),
     })
   } catch (err) {
     console.error('[fetchSpotifyUserId] sin respuesta de Spotify:', err.message)
@@ -451,9 +486,16 @@ async function limitedGeneration(userId, create) {
     const { status, error } = LIMIT_ERRORS[slot.reason]
     return { status, body: { error } }
   }
-  const result = await create()
-  await slot.finish(result.status === 200 ? 'ok' : 'error')
-  return result
+  // finally: el resultado se anota SIEMPRE, también si `create` tira un
+  // error inesperado. Si no, la fila queda "en_curso" y gasta cupo.
+  let outcome = 'error'
+  try {
+    const result = await create()
+    if (result.status === 200) outcome = 'ok'
+    return result
+  } finally {
+    await slot.finish(outcome)
+  }
 }
 
 // Arma un Descubrimiento del día nuevo: candidatos → discos reales → liner notes.
@@ -467,6 +509,9 @@ async function createDaily({
   spotifyToken,
   history,
 }) {
+  // Corte de toda la Generación: se le pasa a Claude y a Spotify, así nada
+  // queda colgado hasta que Vercel mate la función.
+  const signal = AbortSignal.timeout(timeouts.generationMs)
   try {
     const started = Date.now()
     const theme = ERA_THEMES[dayNumber(today) % ERA_THEMES.length]
@@ -500,6 +545,7 @@ Proponé 4 artistas candidatos para el "descubrimiento del día" de hoy (distint
 { "artists": ["string", "string", "string", "string"] }`,
       content: taste,
       maxTokens: 2000,
+      signal,
     })
     if (step1.stop_reason === 'refusal') {
       return { status: 422, body: { error: 'Claude rechazó la solicitud.' } }
@@ -512,8 +558,11 @@ Proponé 4 artistas candidatos para el "descubrimiento del día" de hoy (distint
 
     // --- Paso 2: Spotify trae los discos REALES de cada candidato. ---
     const results = await Promise.all(
-      candidates.map((artist) => fetchArtistAlbums(artist, spotifyToken)),
+      candidates.map((artist) => fetchArtistAlbums(artist, spotifyToken, signal)),
     )
+    // Si Spotify falló porque se acabó el tiempo de la Generación, lo
+    // contamos como timeout (ver el catch), no como error de Spotify.
+    signal.throwIfAborted()
     const failed = results.find((r) => !r.ok)
     if (failed) {
       const { status, error } = SPOTIFY_ERRORS[failed.reason]
@@ -568,6 +617,7 @@ La idea es que ANTES de darle play entienda de dónde viene la música. Respond�
       // El thinking gasta tokens del mismo max_tokens: 4000 deja lugar para
       // pensar Y escribir el JSON completo (con 2000 se cortaba).
       maxTokens: 4000,
+      signal,
     })
     if (step2.stop_reason === 'refusal') {
       return { status: 422, body: { error: 'Claude rechazó la solicitud.' } }
@@ -599,6 +649,11 @@ La idea es que ANTES de darle play entienda de dónde viene la música. Respond�
 
     return { status: 200, body: { daily, cached: false, remember: [entry] } }
   } catch (err) {
+    if (signal.aborted) {
+      // Se venció el tiempo de la Generación (la cortamos nosotros).
+      console.error(`[daily] la Generación pasó los ${timeouts.generationMs} ms y se cortó`)
+      return { status: 504, body: { error: TIMEOUT_ERROR } }
+    }
     console.error('Error en createDaily:', err)
     return { status: 500, body: { error: INTERNAL_ERROR } }
   }

@@ -8,6 +8,11 @@
 
 let cached = null // { token, expiresAt }
 
+// Tiempo máximo de cada pedido a Spotify. Sin esto, un fetch que nunca
+// responde deja la búsqueda de Gustos colgada hasta que Vercel corta la
+// función. Es un objeto exportado para que los tests lo puedan achicar.
+export const timeouts = { requestMs: 8_000 }
+
 // Se leen en cada pedido (no al importar), así un test puede cambiarlas.
 function credentials() {
   const clientId = process.env.VITE_SPOTIFY_CLIENT_ID
@@ -31,6 +36,7 @@ async function appToken({ fresh = false } = {}) {
       'Content-Type': 'application/x-www-form-urlencoded',
     },
     body: 'grant_type=client_credentials',
+    signal: AbortSignal.timeout(timeouts.requestMs),
   })
   if (!res.ok) throw new Error(`Spotify no dio token a la app (${res.status})`)
 
@@ -46,6 +52,7 @@ export async function spotifyAppGet(path) {
   for (let attempt = 0; attempt < 2; attempt++) {
     const res = await fetch(`https://api.spotify.com/v1${path}`, {
       headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(timeouts.requestMs),
     })
     if (res.ok) return res.json()
     if (res.status !== 401 || attempt === 1) {

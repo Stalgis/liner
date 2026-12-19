@@ -19,7 +19,9 @@ process.env.ANTHROPIC_API_KEY = 'test-key'
 process.env.SUPABASE_URL = FAKE_SUPABASE_URL
 process.env.SUPABASE_SECRET_KEY = 'sb_secret_test'
 const network = installFakeNetwork()
-const { generateDaily } = await import('./daily-core.js')
+const { generateDaily, timeouts } = await import('./daily-core.js')
+// Los tiempos de verdad, para restaurarlos después de cada test.
+const REAL_TIMEOUTS = { ...timeouts }
 
 // Los logs del flujo ([daily], [claude]) no aportan nada en los tests.
 console.log = () => {}
@@ -35,10 +37,14 @@ const TOMORROW = dayFromToday(1)
 beforeEach(() => {
   network.claude.refuse = false
   network.claude.httpError = null
+  network.claude.hang = false
   network.spotify.status = 200
   network.spotify.unreachable = false
+  network.spotify.hang = false
   network.spotify.meStatus = 200
   network.spotify.meUnreachable = false
+  network.spotify.meHang = false
+  Object.assign(timeouts, REAL_TIMEOUTS)
   // Cada test arranca con el contador de Generaciones del día en cero.
   network.supabase.rows = []
   network.supabase.rpcCalls = []
@@ -704,4 +710,63 @@ test('si la Discoteca no responde, es un 503 sin llamar a Claude', async (t) => 
 
   assert.equal(status, 503)
   assert.equal(claudeCalls, 0)
+})
+
+// --- Generación robusta: nada queda colgado hasta que Vercel corte ---------
+// Vercel corta la función a los 60 s y, si corta él, la Generación queda
+// "en_curso" para siempre (y le gasta el cupo al usuario). Estos tests
+// achican los tiempos para no esperar de verdad.
+
+test('si Claude no responde, la Generación se corta sola: 504 y queda anotada como error', { timeout: 5_000 }, async (t) => {
+  useVashti()
+  network.claude.hang = true
+  timeouts.generationMs = 100
+  t.mock.method(console, 'error', () => {})
+
+  const { status, body } = await askDaily('claude-hangs')
+
+  assert.equal(status, 504)
+  assert.equal(body.error, 'Tardamos demasiado en armar tu descubrimiento. Probá de nuevo.')
+  assert.deepEqual(
+    network.supabase.rows.map(({ usuario, resultado }) => ({ usuario, resultado })),
+    [{ usuario: 'claude-hangs', resultado: 'error' }],
+  )
+})
+
+test('si una búsqueda en Spotify no responde, se corta a los pocos segundos y no se pagan Liner notes', { timeout: 5_000 }, async (t) => {
+  useVashti()
+  network.spotify.hang = true
+  timeouts.spotifyMs = 50
+  t.mock.method(console, 'error', () => {})
+
+  const { status, body, claudeCalls } = await countClaudeCalls(() => askDaily('spotify-hangs'))
+
+  assert.equal(status, 502)
+  assert.equal(body.error, 'No pudimos consultar Spotify, probá de nuevo.')
+  assert.equal(claudeCalls, 1, 'solo la de candidatos')
+  assert.equal(network.supabase.rows[0].resultado, 'error')
+})
+
+test('si Spotify no responde al confirmar el token, es un 502 sin llamar a Claude', { timeout: 5_000 }, async (t) => {
+  useVashti()
+  network.spotify.meHang = true
+  timeouts.spotifyMs = 50
+  t.mock.method(console, 'error', () => {})
+
+  const { status, claudeCalls } = await countClaudeCalls(() => askDaily('me-hangs'))
+
+  assert.equal(status, 502)
+  assert.equal(claudeCalls, 0)
+})
+
+test('un error pasajero de Claude (529) se reintenta UNA sola vez', { timeout: 10_000 }, async (t) => {
+  useVashti()
+  network.claude.httpError = 529
+  t.mock.method(console, 'error', () => {})
+
+  const { status, claudeCalls } = await countClaudeCalls(() => askDaily('claude-529'))
+
+  assert.equal(status, 500)
+  assert.equal(claudeCalls, 2, 'el pedido original y un reintento')
+  assert.equal(network.supabase.rows[0].resultado, 'error')
 })
