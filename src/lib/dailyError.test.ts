@@ -5,7 +5,9 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   DailyLoadError,
+  NetworkError,
   backendErrorOf,
+  fetchOrNetwork,
   dailyErrorMessage,
   describeDailyFailure,
   readJsonSafely,
@@ -83,10 +85,40 @@ test('readJsonSafely lee JSON y devuelve undefined con HTML', async () => {
 })
 
 test('dailyErrorMessage traduce errores de red, de Spotify y propios', () => {
-  assert.match(dailyErrorMessage(new TypeError('Failed to fetch')), /conexión/)
+  assert.match(dailyErrorMessage(new NetworkError(new TypeError('x'))), /conexión/)
   assert.match(dailyErrorMessage(new SpotifyApiError('x', 503)), /Spotify/)
   const own = new DailyLoadError({ kind: 'invalid-response' })
   assert.equal(dailyErrorMessage(own), own.message)
   assert.equal(dailyErrorMessage(new Error('Mensaje propio.')), 'Mensaje propio.')
   assertFriendly(dailyErrorMessage('cualquier cosa'))
+})
+
+test('un bug de programación (TypeError, ReferenceError) da el mensaje genérico, no "sin red"', () => {
+  const bug = new TypeError("Cannot read properties of undefined (reading 'x')")
+  const message = dailyErrorMessage(bug)
+  assert.doesNotMatch(message, /conexión/)
+  assert.doesNotMatch(message, /Cannot read/)
+  assert.match(message, /Algo salió mal/)
+  assert.match(dailyErrorMessage(new ReferenceError('foo is not defined')), /Algo salió mal/)
+})
+
+test('fetchOrNetwork convierte una falla de fetch en NetworkError', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => {
+    throw new TypeError('Failed to fetch')
+  })
+  await assert.rejects(fetchOrNetwork('/api/daily'), NetworkError)
+})
+
+test('fetchOrNetwork deja pasar una cancelación (AbortError) tal cual', async (t) => {
+  const abort = new DOMException('cancelado', 'AbortError')
+  t.mock.method(globalThis, 'fetch', async () => {
+    throw abort
+  })
+  await assert.rejects(fetchOrNetwork('/x'), (err) => err === abort)
+})
+
+test('fetchOrNetwork devuelve la respuesta aunque sea un error HTTP', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => new Response('', { status: 504 }))
+  const res = await fetchOrNetwork('/api/daily')
+  assert.equal(res.status, 504)
 })

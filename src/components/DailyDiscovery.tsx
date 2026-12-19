@@ -17,6 +17,7 @@ import {
   DailyLoadError,
   backendErrorOf,
   dailyErrorMessage,
+  fetchOrNetwork,
   readJsonSafely,
 } from '../lib/dailyError'
 import type { DailyPick } from '../types'
@@ -86,7 +87,9 @@ function DailyDiscovery({ userId }: DailyDiscoveryProps) {
           )
         }
 
-        const res = await fetch('/api/daily', {
+        // fetchOrNetwork: si no llega respuesta, tira NetworkError y el aviso
+        // dice "revisá tu conexión" (un bug nuestro no se confunde con eso).
+        const res = await fetchOrNetwork('/api/daily', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',

@@ -68,6 +68,29 @@ export async function readJsonSafely(res: Response): Promise<unknown> {
   }
 }
 
+// No llegó respuesta (sin internet, DNS, CORS). Solo lo crea fetchOrNetwork,
+// así un TypeError de un bug nuestro no se disfraza de "revisá tu conexión".
+export class NetworkError extends Error {
+  constructor(cause: unknown) {
+    super('No llegó respuesta del servidor', { cause })
+    this.name = 'NetworkError'
+  }
+}
+
+// fetch, pero si no llega respuesta tira NetworkError. Si el pedido se
+// canceló a propósito (AbortController), deja pasar el AbortError tal cual.
+export async function fetchOrNetwork(
+  input: RequestInfo | URL,
+  init?: RequestInit,
+): Promise<Response> {
+  try {
+    return await fetch(input, init)
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') throw err
+    throw new NetworkError(err)
+  }
+}
+
 // Un error cuyo mensaje ya es para el usuario: la pantalla lo muestra tal cual.
 export class DailyLoadError extends Error {
   constructor(failure: DailyFailure) {
@@ -80,9 +103,13 @@ export class DailyLoadError extends Error {
 export function dailyErrorMessage(err: unknown): string {
   if (err instanceof SpotifyApiError)
     return describeDailyFailure({ kind: 'spotify', status: err.status })
-  // fetch tira TypeError cuando no hay respuesta (sin internet, CORS, etc.).
-  if (err instanceof TypeError) return describeDailyFailure({ kind: 'network' })
-  // Nuestros propios errores ya traen un mensaje pensado para el usuario.
-  if (err instanceof Error && err.message) return err.message
+  if (err instanceof NetworkError)
+    return describeDailyFailure({ kind: 'network' })
+  if (err instanceof DailyLoadError) return err.message
+  // Nuestros propios avisos son Error a secas (new Error('...')) y ya traen
+  // un texto para el usuario. Un TypeError, ReferenceError, etc. es un bug:
+  // su mensaje es técnico, así que mostramos el genérico (y queda en consola).
+  if (err instanceof Error && err.name === 'Error' && err.message)
+    return err.message
   return `Algo salió mal al armar tu disco. ${TRY_LATER}`
 }

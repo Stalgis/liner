@@ -1,5 +1,6 @@
 import type { SpotifyUser, Track } from '../types'
 import { SpotifyAuthError, classifyHttpFailure } from './spotifyAuthError'
+import { fetchOrNetwork } from './dailyError'
 import {
   SPOTIFY_STORAGE_KEYS,
   SpotifyApiError,
@@ -115,7 +116,8 @@ async function refreshAccessToken(
   refreshToken: string,
 ): Promise<string | null> {
   if (!CLIENT_ID) return null
-  const res = await fetch(TOKEN_ENDPOINT, {
+  // Sin red tira NetworkError: es pasajero, no se borra el refresh_token.
+  const res = await fetchOrNetwork(TOKEN_ENDPOINT, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: refreshRequestBody(CLIENT_ID, refreshToken),
@@ -294,12 +296,13 @@ export async function fetchTaste(token: string): Promise<{
   genres: string[]
 }> {
   const headers = { Authorization: `Bearer ${token}` }
+  // fetchOrNetwork: sin respuesta → NetworkError (aviso de "sin conexión").
   const [artistsRes, tracksRes] = await Promise.all([
-    fetch(
+    fetchOrNetwork(
       'https://api.spotify.com/v1/me/top/artists?limit=15&time_range=medium_term',
       { headers },
     ),
-    fetch(
+    fetchOrNetwork(
       'https://api.spotify.com/v1/me/top/tracks?limit=15&time_range=medium_term',
       { headers },
     ),
