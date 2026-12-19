@@ -124,6 +124,21 @@ function pickEdition(editions) {
   })[0]
 }
 
+// La tapa de un álbum de Spotify, o null si no tiene ninguna usable.
+// Spotify manda varios tamaños (640, 300 y 64 px). Nos quedamos con la MÁS
+// grande a propósito: el navegador la muestra como funda grande en la
+// disquería (y en pantallas retina se ve al doble), así que una de 300 px
+// se vería borrosa; por eso no se achica. Spotify suele mandarla primera,
+// pero no lo promete: elegimos por ancho. Si no trae medidas, la primera.
+function coverOf(album) {
+  const images = (album.images ?? []).filter((img) => typeof img?.url === 'string' && img.url)
+  if (images.length === 0) return null
+  const largest = images.reduce((best, img) =>
+    (img.width ?? 0) > (best.width ?? 0) ? img : best,
+  )
+  return largest.url
+}
+
 // Trae de Spotify los álbumes reales de un artista, una edición por disco.
 // Devuelve uno de:
 //   { ok: true, albums: [{ id, album, artist, releaseDate, coverUrl, spotifyUrl }] }
@@ -155,7 +170,7 @@ async function fetchArtistAlbums(artist, token, signal) {
   const items = (data.albums?.items ?? []).filter(
     (item) =>
       item?.external_urls?.spotify &&
-      item.images?.length > 0 &&
+      coverOf(item) &&
       // Solo discos: los singles no son un "álbum del día" y las
       // compilaciones suelen ser los "grandes éxitos" que el prompt evita.
       item.album_type === 'album' &&
@@ -176,7 +191,7 @@ async function fetchArtistAlbums(artist, token, signal) {
       album: best.name,
       artist: best.artists.map((a) => a.name).join(', '),
       releaseDate: best.release_date ?? '',
-      coverUrl: best.images[0].url,
+      coverUrl: coverOf(best),
       spotifyUrl: best.external_urls.spotify,
     }
   })

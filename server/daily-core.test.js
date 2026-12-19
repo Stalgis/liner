@@ -996,3 +996,45 @@ test('cuando Claude falla, el usuario no ve palabras internas (Claude, JSON, lis
   // El detalle técnico sí queda en el log del server.
   assert.ok(errorLog.mock.calls.some((call) => /Claude/.test(String(call.arguments[0]))))
 })
+
+// --- La tapa: la imagen más grande, elegida por ancho -----------------------
+
+test('la tapa es la imagen más grande que tiene Spotify, aunque no venga primera', async () => {
+  network.claude.candidates = ['Linda Perhacs']
+  network.claude.pick = 'parallelograms'
+  network.spotify.catalog = {
+    'Linda Perhacs': [
+      spotifyAlbum({
+        id: 'parallelograms',
+        name: 'Parallelograms',
+        artists: ['Linda Perhacs'],
+        images: [
+          { url: 'https://img.example/64.jpg', width: 64, height: 64 },
+          { url: 'https://img.example/640.jpg', width: 640, height: 640 },
+          { url: 'https://img.example/300.jpg', width: 300, height: 300 },
+        ],
+      }),
+    ],
+  }
+
+  const { status, body } = await askDaily('largest-cover')
+
+  assert.equal(status, 200)
+  assert.equal(body.daily.coverUrl, 'https://img.example/640.jpg')
+})
+
+test('un álbum sin ninguna tapa usable no se propone', async () => {
+  network.claude.candidates = ['Vashti Bunyan']
+  network.claude.pick = 'lookaftering'
+  network.spotify.catalog = {
+    'Vashti Bunyan': [
+      spotifyAlbum({ id: 'diamond', name: 'Just Another Diamond Day', artists: ['Vashti Bunyan'], images: [{ url: null }] }),
+      spotifyAlbum({ id: 'lookaftering', name: 'Lookaftering', artists: ['Vashti Bunyan'] }),
+    ],
+  }
+
+  const { status } = await askDaily('no-usable-cover')
+
+  assert.equal(status, 200)
+  assert.deepEqual(listedIds(), ['lookaftering'])
+})

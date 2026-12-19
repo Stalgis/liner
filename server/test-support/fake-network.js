@@ -14,6 +14,8 @@ export function spotifyAlbum({
   artists,
   releaseDate = '2000',
   type = 'album',
+  // Las tapas en sus tamaños, como las manda Spotify. Por defecto, una sola.
+  images = [{ url: `https://img.example/${id}.jpg` }],
 }) {
   return {
     id,
@@ -21,7 +23,7 @@ export function spotifyAlbum({
     album_type: type,
     release_date: releaseDate,
     artists: artists.map((artistName) => ({ name: artistName })),
-    images: [{ url: `https://img.example/${id}.jpg` }],
+    images,
     external_urls: { spotify: `https://open.spotify.com/album/${id}` },
   }
 }
