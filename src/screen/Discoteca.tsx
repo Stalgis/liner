@@ -107,12 +107,17 @@ function Tapa({ disco, onOpen }: { disco: Disco; onOpen: () => void }) {
         disco={disco}
         className="transition-transform duration-150 ease-out-liner group-hover:-translate-y-1 motion-reduce:transition-none motion-reduce:group-hover:translate-y-0"
       />
-      <span className="mt-1 font-serif text-[17px] leading-tight text-text [overflow-wrap:anywhere]">
-        {disco.album}
-      </span>
-      <span className="text-[14px] text-subdued">{disco.artista}</span>
-      <span className="font-mono text-[11px] text-muted">
-        {disco.anio} · {fechaLarga(disco.fecha)}
+      {/* La etiqueta: una placa de sombra casi opaca detrás del texto, para
+          que se lea (contraste AA) aunque caiga sobre la madera iluminada
+          por la lámpara de la foto. */}
+      <span className="flex flex-col gap-1 rounded-[2px] bg-sombra/90 px-2.5 py-2">
+        <span className="font-serif text-[17px] leading-tight text-text [overflow-wrap:anywhere]">
+          {disco.album}
+        </span>
+        <span className="text-[14px] text-text">{disco.artista}</span>
+        <span className="font-mono text-[11px] text-subdued">
+          {disco.anio} · {fechaLarga(disco.fecha)}
+        </span>
       </span>
     </button>
   )
