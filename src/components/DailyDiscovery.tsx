@@ -13,6 +13,12 @@ import {
   withSpotifyToken,
 } from '../lib'
 import { supabase } from '../lib/supabase'
+import {
+  DailyLoadError,
+  backendErrorOf,
+  dailyErrorMessage,
+  readJsonSafely,
+} from '../lib/dailyError'
 import type { DailyPick } from '../types'
 import { DiscoveryView } from './DiscoveryView'
 
@@ -98,14 +104,23 @@ function DailyDiscovery({ userId }: DailyDiscoveryProps) {
             ...taste,
           }),
         })
+        // readJsonSafely no rompe si el cuerpo no es JSON (por ejemplo, la
+        // página HTML que devuelve Vercel en un 504): devuelve undefined.
+        const data = (await readJsonSafely(res)) as
+          | { daily?: DailyPick; remember?: unknown; error?: unknown }
+          | undefined
         if (!res.ok) {
-          const data = await res.json().catch(() => ({}))
           // En un 422 el backend avisa qué artistas no tenían discos, para
           // que al reintentar no los vuelva a proponer.
-          addToHistory(userId, data.remember)
-          throw new Error(data.error ?? `Error ${res.status}`)
+          addToHistory(userId, data?.remember)
+          throw new DailyLoadError({
+            kind: 'http',
+            status: res.status,
+            backendError: backendErrorOf(data),
+          })
         }
-        const data = await res.json()
+        // Un 200 sin disco adentro tampoco sirve: no lo guardamos.
+        if (!data?.daily) throw new DailyLoadError({ kind: 'invalid-response' })
         saveDaily(userId, date, data.daily)
         addToHistory(userId, data.remember)
         if (!cancelled) setPick(data.daily)
@@ -119,7 +134,9 @@ function DailyDiscovery({ userId }: DailyDiscoveryProps) {
             'Tu conexión con Spotify venció. Tocá el botón para volver a conectarla.',
           )
         } else {
-          setError(err instanceof Error ? err.message : 'Error desconocido')
+          // Nunca un "Error 504" pelado ni un SyntaxError: siempre un texto
+          // pensado para el usuario (ver dailyError.ts).
+          setError(dailyErrorMessage(err))
         }
       } finally {
         if (!cancelled) setLoading(false)
