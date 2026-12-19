@@ -9,6 +9,7 @@ import { Tracklist } from './Tracklist'
 import { DiscoveryScene } from '@/scene/DiscoveryScene'
 import type { Net } from '@/scene/phase'
 import { useMotionPref } from '@/scene/useMotionPref'
+import { WAITING_STEP_MS, waitingPhrase } from '@/lib/espera'
 
 // Lo que se ve del Descubrimiento: el encabezado (día y catálogo) y la escena
 // del mostrador con lo impreso en la hoja. No carga nada: recibe el estado
@@ -95,7 +96,7 @@ export function DiscoveryView({
               }
             : null
         }
-        waiting={<Waiting />}
+        waiting={<Waiting still={motionPref.still} />}
         failure={
           // El aviso va impreso en una hoja: sobre la madera no se lee.
           <motion.div initial={motionPref.still ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35 }}>
@@ -131,13 +132,32 @@ export function DiscoveryView({
   )
 }
 
-// Mientras se busca. Sin porcentajes: solo lo que pasa. Si tarda, se dice.
-function Waiting() {
+// Mientras se busca. Sin porcentajes: solo lo que pasa en la disquería, una
+// frase cada pocos segundos. Si tarda, se dice.
+// El lector de pantalla no escucha cada frase: el anuncio único de la escena
+// ya dice "Buscando tu disco…", y este texto no es una región viva.
+function Waiting({ still }: { still: boolean }) {
+  const [elapsed, setElapsed] = useState(0)
+  useEffect(() => {
+    // Quieto: no hace falta reloj, la frase queda fija.
+    if (still) return
+    const start = Date.now()
+    const id = window.setInterval(() => setElapsed(Date.now() - start), WAITING_STEP_MS)
+    return () => window.clearInterval(id)
+  }, [still])
+
+  const phrase = waitingPhrase(elapsed, still)
   return (
     <div className="max-w-md text-center [text-shadow:0_1px_12px_rgb(18_14_11/0.9)]">
-      <p className="font-serif text-[26px] leading-tight text-text sm:text-[30px]">
-        Buscando tu disco…
-      </p>
+      <motion.p
+        key={phrase}
+        initial={still ? false : { opacity: 0 }}
+        animate={{ opacity: 1 }}
+        transition={{ duration: 0.4 }}
+        className="font-serif text-[26px] leading-tight text-text sm:text-[30px]"
+      >
+        {phrase}
+      </motion.p>
       <SlowNote />
     </div>
   )
