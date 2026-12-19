@@ -131,7 +131,7 @@ function DailyDiscovery({ userId }: DailyDiscoveryProps) {
         if (authErrorKind(err) === 'expired') {
           setNeedsReconnect(true)
           setError(
-            'Tu conexión con Spotify venció. Tocá el botón para volver a conectarla.',
+            'Tu conexión con Spotify venció. Volvé a conectarla para seguir.',
           )
         } else {
           // Nunca un "Error 504" pelado ni un SyntaxError: siempre un texto
@@ -156,6 +156,7 @@ function DailyDiscovery({ userId }: DailyDiscoveryProps) {
       net={loading ? 'pending' : error ? 'error' : pick ? 'ready' : 'pending'}
       pick={pick}
       error={error}
+      retryLabel={needsReconnect ? 'Reconectar Spotify' : undefined}
       // Si la conexión venció, el botón lleva a Spotify (login) en vez de
       // repetir un pedido que va a fallar igual.
       onRetry={
