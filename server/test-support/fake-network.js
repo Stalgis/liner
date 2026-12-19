@@ -143,6 +143,9 @@ export function installFakeNetwork() {
       candidates: [],
       // id del álbum que Claude elige en el paso 2.
       pick: null,
+      // Liner notes que devuelve en el paso 2 (null = LINER_NOTES). Sirve
+      // para probar respuestas incompletas o con campos de más.
+      notes: null,
       // Si es true, Claude rechaza la solicitud (stop_reason "refusal").
       refuse: false,
       // Si es un número, la API de Anthropic responde con ese error HTTP
@@ -239,7 +242,7 @@ export function installFakeNetwork() {
       const isCandidates = system.includes('"artists"')
       const answer = isCandidates
         ? { artists: network.claude.candidates }
-        : { albumId: network.claude.pick, ...LINER_NOTES }
+        : { albumId: network.claude.pick, ...(network.claude.notes ?? LINER_NOTES) }
       return json({
         id: `msg_${network.claude.requests.length}`,
         type: 'message',

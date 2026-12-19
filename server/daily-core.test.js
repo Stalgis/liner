@@ -38,6 +38,7 @@ beforeEach(() => {
   network.claude.refuse = false
   network.claude.httpError = null
   network.claude.hang = false
+  network.claude.notes = null
   network.spotify.status = 200
   network.spotify.unreachable = false
   network.spotify.hang = false
@@ -911,4 +912,61 @@ test('si un candidato falla y el otro no tiene discos, remember trae solo al que
 
   assert.equal(status, 422)
   assert.deepEqual(body.remember, ['Artista Fantasma'])
+})
+
+// --- Liner notes de Claude: validadas antes de guardar y mostrar ------------
+
+test('Liner notes sin año, con año null o con un campo que no es texto: 502 y no se guarda nada', async (t) => {
+  t.mock.method(console, 'error', () => {})
+  const { year: _year, ...withoutYear } = LINER_NOTES
+  for (const [userId, notes] of [
+    ['notes-no-year', withoutYear],
+    ['notes-null-genre', { ...LINER_NOTES, genre: null }],
+    ['notes-empty-hook', { ...LINER_NOTES, hook: '   ' }],
+    ['notes-object-story', { ...LINER_NOTES, artistStory: { texto: 'x' } }],
+  ]) {
+    useVashti()
+    network.claude.notes = notes
+    network.supabase.discoteca = []
+
+    const { status, body } = await askDaily(userId)
+
+    assert.equal(status, 502, userId)
+    assert.equal(body.error, 'No pudimos escribir las Liner notes de tu disco. Probá de nuevo.', userId)
+    assert.equal(body.daily, undefined, userId)
+    assert.deepEqual(network.supabase.discoteca, [], userId)
+  }
+  // Cada una cuenta como Generación que terminó en error.
+  assert.ok(network.supabase.rows.every((r) => r.resultado === 'error'))
+})
+
+test('un año que llega como número se guarda y se muestra como texto', async () => {
+  useVashti()
+  network.claude.notes = { ...LINER_NOTES, year: 1970 }
+
+  const { status, body } = await askDaily('notes-numeric-year')
+
+  assert.equal(status, 200)
+  assert.equal(body.daily.year, '1970')
+  assert.equal(network.supabase.discoteca[0].anio, '1970')
+})
+
+test('las claves de más que mande Claude no llegan al navegador ni pisan los datos de Spotify', async () => {
+  useVashti()
+  network.claude.notes = {
+    ...LINER_NOTES,
+    coverUrl: 'https://malicioso.example/tapa.jpg',
+    album: 'Un título inventado',
+    script: '<script>alert(1)</script>',
+  }
+
+  const { status, body } = await askDaily('notes-extra-keys')
+
+  assert.equal(status, 200)
+  assert.deepEqual(Object.keys(body.daily).sort(), [
+    'album', 'albumMoment', 'artist', 'artistStory', 'coverUrl', 'genre',
+    'hook', 'listenFor', 'spotifyUrl', 'whyYou', 'worldContext', 'year',
+  ])
+  assert.equal(body.daily.coverUrl, 'https://img.example/diamond.jpg')
+  assert.equal(body.daily.album, 'Just Another Diamond Day')
 })

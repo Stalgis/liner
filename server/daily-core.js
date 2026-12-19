@@ -340,6 +340,44 @@ function cleanList(value, maxItems) {
     .slice(0, maxItems)
 }
 
+// Las Liner notes que tiene que devolver Claude (además del albumId), todas
+// texto no vacío. Es el contrato con el navegador (DailyPick en
+// src/types/index.ts) y con la Discoteca.
+const LINER_NOTE_FIELDS = [
+  'year',
+  'genre',
+  'hook',
+  'artistStory',
+  'albumMoment',
+  'worldContext',
+  'whyYou',
+  'listenFor',
+]
+
+const INVALID_NOTES_ERROR =
+  'No pudimos escribir las Liner notes de tu disco. Probá de nuevo.'
+
+// Valida a mano (sin dependencias) las Liner notes de Claude. Devuelve
+//   { ok: true, notes }   solo los campos conocidos, recortados
+//   { ok: false, problem } qué estuvo mal (para el log, no para el usuario)
+// El año puede venir como número (1972): lo pasamos a texto, porque así se
+// guarda y se muestra. Cualquier otro campo tiene que ser texto.
+function validLinerNotes(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { ok: false, problem: 'no es un objeto JSON' }
+  }
+  const notes = {}
+  for (const field of LINER_NOTE_FIELDS) {
+    let value = raw[field]
+    if (field === 'year' && Number.isInteger(value)) value = String(value)
+    if (typeof value !== 'string' || value.trim() === '') {
+      return { ok: false, problem: `"${field}" falta o no es texto (${JSON.stringify(value)})` }
+    }
+    notes[field] = value.trim()
+  }
+  return { ok: true, notes }
+}
+
 // Los artistas candidatos que propone Claude: solo textos, sin repetir, a lo
 // sumo MAX_CANDIDATES (el prompt pide 4; si manda más, no los buscamos).
 const MAX_CANDIDATES = 4
@@ -709,12 +747,20 @@ La idea es que ANTES de darle play entienda de dónde viene la música. Respond�
       return { status: 502, body: { error: 'Claude no eligió un álbum de la lista.' } }
     }
 
+    // El JSON de Claude no es confiable: puede faltar el año, venir en null
+    // o traer claves de más. Sin validar, la Discoteca (anio y genero son
+    // NOT NULL) rechazaba la fila en silencio y lo de más llegaba al navegador.
+    const checked = validLinerNotes(notes)
+    if (!checked.ok) {
+      console.error(`[daily] Liner notes inválidas: ${checked.problem}`)
+      return { status: 502, body: { error: INVALID_NOTES_ERROR } }
+    }
+
     // Título, artista, tapa y link salen de Spotify (son reales). El año y
     // las liner notes, de Claude: el release_date de Spotify suele ser el de
     // una reedición (ej. 2011 para un disco de 1972).
-    const { albumId: _albumId, ...linerNotes } = notes
     const daily = {
-      ...linerNotes,
+      ...checked.notes,
       album: chosen.album,
       artist: chosen.artist,
       coverUrl: chosen.coverUrl,
