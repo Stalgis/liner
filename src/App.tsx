@@ -45,8 +45,10 @@ function App() {
     )
   }
 
-  // 1. Mientras resolvemos las sesiones.
-  if (auth.loading || spotify.loading) return <Loading />
+  // 1. Mientras resolvemos la sesión de Liner. La de Spotify (fetch a /me)
+  //    no bloquea: Landing, Login y Gustos no la usan. Solo la espera Home,
+  //    en el lugar donde decide entre el Descubrimiento y "Conectá Spotify".
+  if (auth.loading) return <Loading />
 
   // 2. Sin cuenta de Liner → landing, o la pantalla de login si tocó "Entrar".
   if (!auth.session) {
@@ -109,6 +111,10 @@ function Home({ session, spotify, onSignOut }: HomeProps) {
         <Suspense fallback={<Pending />}>
           {needsGustos || editingGustos ? (
             <Gustos state={gustos} onDone={() => setEditingGustos(false)} />
+          ) : spotify.loading ? (
+            // Todavía no sabemos si hay Spotify conectado: ni el disco ni el
+            // pedido de conectar, para no mostrar uno y saltar al otro.
+            <Pending />
           ) : spotify.user ? (
             // Por ahora el Descubrimiento del día sale del Spotify conectado;
             // que salga de los Gustos es el paso siguiente de #7.
