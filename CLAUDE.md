@@ -11,3 +11,7 @@ Default vocabulary: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-
 ### Domain docs
 
 Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
+
+### Lecciones aprendidas
+
+Antes de tocar un área, leé su sección en `docs/agents/lecciones.md`, y sumá una entrada cuando un bug o una revisión deje una lección.
