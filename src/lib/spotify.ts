@@ -1,5 +1,9 @@
 import type { SpotifyUser, Track } from '../types'
-import { SpotifyAuthError, classifyHttpFailure } from './spotifyAuthError'
+import {
+  SpotifyAuthError,
+  classifyHttpFailure,
+  redirectStateMatches,
+} from './spotifyAuthError'
 import { fetchOrNetwork } from './dailyError'
 import {
   SPOTIFY_STORAGE_KEYS,
@@ -34,6 +38,7 @@ const AUTH_ENDPOINT = 'https://accounts.spotify.com/authorize'
 const TOKEN_ENDPOINT = 'https://accounts.spotify.com/api/token'
 
 const VERIFIER_KEY = SPOTIFY_STORAGE_KEYS.verifier
+const STATE_KEY = SPOTIFY_STORAGE_KEYS.state
 const TOKEN_KEY = SPOTIFY_STORAGE_KEYS.accessToken
 const EXPIRES_KEY = SPOTIFY_STORAGE_KEYS.expiresAt
 const REFRESH_KEY = SPOTIFY_STORAGE_KEYS.refreshToken
@@ -206,6 +211,11 @@ export async function login(): Promise<void> {
   const challenge = await sha256Base64Url(verifier)
   // Guardamos el verifier para usarlo cuando Spotify nos devuelva.
   localStorage.setItem(VERIFIER_KEY, verifier)
+  // state: un valor al azar que Spotify nos devuelve tal cual. Al volver
+  // comprobamos que sea el mismo: así un ?code que no salió de un login
+  // empezado acá no se canjea.
+  const state = randomString(32)
+  localStorage.setItem(STATE_KEY, state)
 
   const params = new URLSearchParams({
     client_id: CLIENT_ID,
@@ -214,6 +224,7 @@ export async function login(): Promise<void> {
     scope: SCOPES.join(' '),
     code_challenge_method: 'S256',
     code_challenge: challenge,
+    state,
     // Forzamos el diálogo de Spotify siempre, así se puede elegir/cambiar de
     // cuenta en vez de reusar en silencio la sesión ya abierta.
     show_dialog: 'true',
@@ -229,13 +240,29 @@ export async function switchAccount(): Promise<void> {
   await login()
 }
 
-// Paso 2: al volver con ?code=..., lo canjeamos por un access token.
-export async function handleRedirectCallback(code: string): Promise<void> {
+// Paso 2: al volver con ?code=...&state=..., comprobamos el state y
+// canjeamos el code por un access token.
+export async function handleRedirectCallback(
+  code: string,
+  state: string | null,
+): Promise<void> {
   const verifier = localStorage.getItem(VERIFIER_KEY)
+  // El state es de un solo uso: lo leemos y lo borramos, salga bien o mal.
+  const expectedState = localStorage.getItem(STATE_KEY)
+  localStorage.removeItem(STATE_KEY)
+  // Primero el verifier: si falta, casi siempre es que el login terminó en
+  // otro navegador, y ese aviso le sirve más al usuario.
   if (!verifier) {
     throw new SpotifyAuthError(
       'missing-verifier',
       'Falta el code_verifier en localStorage',
+    )
+  }
+  if (!redirectStateMatches(expectedState, state)) {
+    localStorage.removeItem(VERIFIER_KEY)
+    throw new SpotifyAuthError(
+      'state-mismatch',
+      'El state de Spotify no coincide con el guardado',
     )
   }
 

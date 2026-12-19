@@ -45,7 +45,7 @@ export function useSpotifyAuth() {
         const code = params.get('code')
         const error = params.get('error')
 
-        // Limpiamos la URL (?code / ?error) apenas la leemos.
+        // Limpiamos la URL (?code / ?state / ?error) apenas la leemos.
         if (code || error) {
           window.history.replaceState({}, '', '/')
         }
@@ -56,7 +56,7 @@ export function useSpotifyAuth() {
             `Spotify devolvió: ${error}`,
           )
         }
-        if (code) await handleRedirectCallback(code)
+        if (code) await handleRedirectCallback(code, params.get('state'))
 
         // getValidToken renueva solo si el token de 1 h ya venció: así,
         // volver a Liner al otro día no te manda a conectar Spotify de nuevo.

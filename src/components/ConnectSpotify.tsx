@@ -13,6 +13,8 @@ const AVISOS: Record<SpotifyAuthErrorKind, string> = {
     'Cancelaste la conexión con Spotify. Cuando quieras, probá de nuevo.',
   expired:
     'Tu conexión con Spotify venció. Conectala de nuevo para seguir.',
+  'state-mismatch':
+    'No pudimos confirmar que la conexión la empezaste vos. Tocá Conectar Spotify desde acá y probá de nuevo.',
   'token-exchange':
     'No pudimos terminar de conectar tu Spotify. Probá de nuevo en un rato.',
   unknown:
