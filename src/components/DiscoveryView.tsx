@@ -37,6 +37,9 @@ interface DiscoveryViewProps {
   pick: DailyPick | null
   error: string | null
   onRetry: () => void
+  // Texto del botón del aviso de error. Por defecto "Reintentar"; cuando la
+  // conexión con Spotify venció, "Reconectar Spotify".
+  retryLabel?: string
   // Solo para datos de prueba.
   initialTracks?: Track[]
 }
@@ -48,6 +51,7 @@ export function DiscoveryView({
   pick,
   error,
   onRetry,
+  retryLabel = 'Reintentar',
   initialTracks,
 }: DiscoveryViewProps) {
   const motionPref = useMotionPref()
@@ -109,7 +113,7 @@ export function DiscoveryView({
               <p className="mt-4 text-[17px] leading-[1.55]">{error}</p>
               <Button className="mt-6" variant="outline" size="lg" onClick={onRetry}>
                 <RefreshCw />
-                Reintentar
+                {retryLabel}
               </Button>
             </Insert>
           </motion.div>

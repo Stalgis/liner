@@ -10,6 +10,7 @@ import { Counter } from './scene/Counter'
 import { devSceneCase } from './scene/devScenario'
 import { useAuth, useGustos, useSpotifyAuth } from './hooks'
 import { MIN_GUSTOS } from './lib/gustos'
+import { clearPersonalData } from './lib/storage'
 import { DISCOTECA_PATH, isDiscotecaPath } from './lib/discoteca'
 
 // La escena de prueba (?escena=lenta, etc.) es solo de desarrollo. Con
@@ -66,9 +67,12 @@ function App() {
     )
   }
 
-  // Cerrar sesión de Liner también desconecta Spotify en este navegador.
+  // Cerrar sesión de Liner también desconecta Spotify en este navegador y
+  // borra lo personal que quedó guardado (disco del día, historial, tokens):
+  // si el navegador es compartido, el siguiente no ve nada del anterior.
   async function signOut() {
     spotify.logout()
+    clearPersonalData()
     await auth.signOut()
     setWantsLogin(false)
   }
@@ -162,7 +166,7 @@ function Home({ session, spotify, onSignOut }: HomeProps) {
             // que salga de los Gustos es el paso siguiente de #7.
             <DailyDiscovery key={session.user.id} userId={session.user.id} />
           ) : (
-            <ConnectSpotify />
+            <ConnectSpotify authError={spotify.authError} />
           )}
         </Suspense>
       </main>
