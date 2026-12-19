@@ -329,6 +329,13 @@ const MAX_TEXT_LENGTH = 200
 
 const INTERNAL_ERROR = 'Algo salió mal armando tu descubrimiento. Probá de nuevo.'
 const TIMEOUT_ERROR = 'Tardamos demasiado en armar tu descubrimiento. Probá de nuevo.'
+// Lo que ve el usuario cuando Claude no hace lo que le pedimos. Texto de
+// producto: el usuario no sabe (ni le importa) que atrás hay "Claude", un
+// "JSON" o una "lista"; ese detalle va al log del server.
+const REFUSAL_ERROR =
+  'Hoy no pudimos armar tu descubrimiento con estos gustos. Probá de nuevo o sumá otros.'
+const GENERATION_FAILED_ERROR =
+  'No pudimos armar tu descubrimiento esta vez. Probá de nuevo.'
 
 // Lista de textos cortos: descarta lo que no sea string, recorta y limita.
 function cleanList(value, maxItems) {
@@ -637,14 +644,16 @@ Proponé 4 artistas candidatos para el "descubrimiento del día" de hoy (distint
       signal,
     })
     if (step1.stop_reason === 'refusal') {
-      return { status: 422, body: { error: 'Claude rechazó la solicitud.' } }
+      console.error('[daily] Claude rechazó el pedido de candidatos')
+      return { status: 422, body: { error: REFUSAL_ERROR } }
     }
     // Lo que devuelve Claude no es confiable: puede traer números, nulls,
     // repetidos o 30 artistas. Nos quedamos con hasta 4 textos distintos (cada
     // uno es una búsqueda en Spotify).
     const candidates = cleanCandidates(parseJson(step1)?.artists)
     if (candidates.length === 0) {
-      return { status: 502, body: { error: 'Claude no devolvió artistas candidatos.' } }
+      console.error('[daily] Claude no devolvió artistas candidatos válidos')
+      return { status: 502, body: { error: GENERATION_FAILED_ERROR } }
     }
     console.log(`[daily] candidatos: ${candidates.join(' | ')}`)
 
@@ -739,12 +748,14 @@ La idea es que ANTES de darle play entienda de dónde viene la música. Respond�
       signal,
     })
     if (step2.stop_reason === 'refusal') {
-      return { status: 422, body: { error: 'Claude rechazó la solicitud.' } }
+      console.error('[daily] Claude rechazó el pedido de Liner notes')
+      return { status: 422, body: { error: REFUSAL_ERROR } }
     }
     const notes = parseJson(step2)
     const chosen = albums.find((a) => a.id === notes?.albumId)
     if (!chosen) {
-      return { status: 502, body: { error: 'Claude no eligió un álbum de la lista.' } }
+      console.error(`[daily] Claude eligió un álbum que no está en la lista: ${notes?.albumId}`)
+      return { status: 502, body: { error: GENERATION_FAILED_ERROR } }
     }
 
     // El JSON de Claude no es confiable: puede faltar el año, venir en null

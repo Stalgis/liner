@@ -320,14 +320,18 @@ test('sin token de Spotify es un 401 antes de llamar a Claude', async () => {
   assert.equal(claudeCalls, 0)
 })
 
-test('si Claude rechaza la solicitud, es un 422', async () => {
+test('si Claude rechaza la solicitud, es un 422 con un mensaje de producto', async (t) => {
   useVashti()
   network.claude.refuse = true
+  t.mock.method(console, 'error', () => {})
 
   const { status, body } = await askDaily('refusal')
 
   assert.equal(status, 422)
-  assert.equal(body.error, 'Claude rechazó la solicitud.')
+  assert.equal(
+    body.error,
+    'Hoy no pudimos armar tu descubrimiento con estos gustos. Probá de nuevo o sumá otros.',
+  )
 })
 
 test('las dos llamadas a Claude usan Opus 4.8 con effort low', async () => {
@@ -969,4 +973,26 @@ test('las claves de más que mande Claude no llegan al navegador ni pisan los da
   ])
   assert.equal(body.daily.coverUrl, 'https://img.example/diamond.jpg')
   assert.equal(body.daily.album, 'Just Another Diamond Day')
+})
+
+// --- Mensajes de producto: nada interno llega al usuario --------------------
+
+test('cuando Claude falla, el usuario no ve palabras internas (Claude, JSON, lista)', async (t) => {
+  const errorLog = t.mock.method(console, 'error', () => {})
+  for (const [userId, breakClaude] of [
+    ['msg-refusal', () => { network.claude.refuse = true }],
+    ['msg-no-candidates', () => { network.claude.candidates = [] }],
+    ['msg-invented-album', () => { network.claude.pick = 'un-disco-inventado' }],
+  ]) {
+    useVashti()
+    network.claude.refuse = false
+    breakClaude()
+
+    const { status, body } = await askDaily(userId)
+
+    assert.ok(status >= 400, userId)
+    assert.doesNotMatch(body.error, /claude|json|lista|api/i, userId)
+  }
+  // El detalle técnico sí queda en el log del server.
+  assert.ok(errorLog.mock.calls.some((call) => /Claude/.test(String(call.arguments[0]))))
 })
