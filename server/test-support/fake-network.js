@@ -162,6 +162,9 @@ export function installFakeNetwork() {
       unreachable: false,
       // Si es true, las búsquedas nunca responden (ver hangUntilAborted).
       hang: false,
+      // Código de estado para la búsqueda de UN artista (pisa a `status`).
+      // Ej.: { 'Vashti Bunyan': 500 }.
+      statusByArtist: {},
       // Header Retry-After de las respuestas con error (null = sin header).
       retryAfter: null,
       // Cuántas búsquedas fallan con `status` antes de responder bien.
@@ -312,6 +315,8 @@ export function installFakeNetwork() {
       const artist = /artist:"(.*)"/.exec(url.searchParams.get('q'))?.[1]
       network.spotify.searches.push(artist)
       if (network.spotify.hang) return hangUntilAborted(init)
+      const artistStatus = network.spotify.statusByArtist[artist]
+      if (artistStatus) return json({ error: { status: artistStatus } }, artistStatus)
       if (shouldFail(network.spotify, network.spotify.status)) {
         return json(
           { error: { status: network.spotify.status } },

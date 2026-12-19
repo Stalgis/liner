@@ -340,6 +340,13 @@ function cleanList(value, maxItems) {
     .slice(0, maxItems)
 }
 
+// Los artistas candidatos que propone Claude: solo textos, sin repetir, a lo
+// sumo MAX_CANDIDATES (el prompt pide 4; si manda más, no los buscamos).
+const MAX_CANDIDATES = 4
+function cleanCandidates(value) {
+  return [...new Set(cleanList(value, Infinity))].slice(0, MAX_CANDIDATES)
+}
+
 // ¿Es una fecha YYYY-MM-DD a no más de un día de hoy (UTC)? El margen cubre
 // las zonas horarias; sin límite, cada fecha inventada saltearía el cache.
 function isNearToday(date) {
@@ -594,23 +601,51 @@ Proponé 4 artistas candidatos para el "descubrimiento del día" de hoy (distint
     if (step1.stop_reason === 'refusal') {
       return { status: 422, body: { error: 'Claude rechazó la solicitud.' } }
     }
-    const candidates = parseJson(step1)?.artists
-    if (!Array.isArray(candidates) || candidates.length === 0) {
+    // Lo que devuelve Claude no es confiable: puede traer números, nulls,
+    // repetidos o 30 artistas. Nos quedamos con hasta 4 textos distintos (cada
+    // uno es una búsqueda en Spotify).
+    const candidates = cleanCandidates(parseJson(step1)?.artists)
+    if (candidates.length === 0) {
       return { status: 502, body: { error: 'Claude no devolvió artistas candidatos.' } }
     }
     console.log(`[daily] candidatos: ${candidates.join(' | ')}`)
 
     // --- Paso 2: Spotify trae los discos REALES de cada candidato. ---
-    const results = await Promise.all(
+    // allSettled (y no all): si la búsqueda de UN candidato falla (un 500,
+    // un JSON roto), seguimos con los que respondieron en vez de tirar toda
+    // la Generación, que ya pagó la llamada a Claude.
+    const settled = await Promise.allSettled(
       candidates.map((artist) => fetchArtistAlbums(artist, spotifyToken, signal)),
     )
     // Si Spotify falló porque se acabó el tiempo de la Generación, lo
     // contamos como timeout (ver el catch), no como error de Spotify.
     signal.throwIfAborted()
-    const failed = results.find((r) => !r.ok)
-    if (failed) {
-      const { status, error } = SPOTIFY_ERRORS[failed.reason]
+
+    const answered = [] // { artist, albums } de los que respondieron bien
+    const failures = [] // el motivo de cada uno que falló
+    settled.forEach((result, i) => {
+      if (result.status === 'fulfilled' && result.value.ok) {
+        answered.push({ artist: candidates[i], albums: result.value.albums })
+      } else if (result.status === 'fulfilled') {
+        failures.push(result.value.reason)
+      } else {
+        console.error(`[daily] falló la búsqueda de "${candidates[i]}":`, result.reason)
+        failures.push('spotify_error')
+      }
+    })
+
+    if (answered.length === 0) {
+      // Fallaron todos: mostramos el motivo más útil para el usuario. Un
+      // token vencido o un 429 dicen qué hacer; lo demás es error genérico.
+      const reason =
+        ['expired', 'rate_limited'].find((r) => failures.includes(r)) ?? 'spotify_error'
+      const { status, error } = SPOTIFY_ERRORS[reason]
       return { status, body: { error } }
+    }
+    if (failures.length > 0) {
+      console.warn(
+        `[daily] ${failures.length} candidato(s) sin respuesta de Spotify (${failures.join(', ')}); seguimos con ${answered.length}`,
+      )
     }
 
     const seenKeys = new Set(
@@ -619,17 +654,19 @@ Proponé 4 artistas candidatos para el "descubrimiento del día" de hoy (distint
         return artist ? historyKey(album, artist) : null
       }),
     )
-    const albums = results
+    const albums = answered
       .flatMap((r) => r.albums)
       .filter((a) => !seenKeys.has(historyKey(a.album, a.artist)))
     console.log(`[daily] discos reales en Spotify: ${albums.length}`)
 
     if (albums.length === 0) {
-      // Ningún candidato tiene discos en Spotify: los anotamos para que al
-      // reintentar Claude proponga otros artistas.
-      remember(userId, candidates)
+      // Ningún candidato tiene discos nuevos en Spotify: los anotamos para
+      // que al reintentar Claude proponga otros artistas. Solo los que
+      // Spotify llegó a revisar: uno que falló puede tener discos.
+      const checked = answered.map((r) => r.artist)
+      remember(userId, checked)
       const { status, error } = SPOTIFY_ERRORS.not_found
-      return { status, body: { error, remember: candidates } }
+      return { status, body: { error, remember: checked } }
     }
 
     // --- Paso 3: Claude elige UNO de esa lista y escribe las liner notes. ---

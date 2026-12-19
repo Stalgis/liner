@@ -43,6 +43,7 @@ beforeEach(() => {
   network.spotify.hang = false
   network.spotify.retryAfter = null
   network.spotify.failTimes = Infinity
+  network.spotify.statusByArtist = {}
   network.spotify.meRetryAfter = null
   network.spotify.meFailTimes = Infinity
   network.spotify.meStatus = 200
@@ -845,4 +846,69 @@ test('un 429 al confirmar el token con Retry-After corto se reintenta y sigue', 
   const { status } = await askDaily('me-429-retry')
 
   assert.equal(status, 200)
+})
+
+// --- Candidatos de Claude: validados y acotados -----------------------------
+
+// Lookaftering de Vashti y un disco de Linda Perhacs, cada uno de un candidato.
+function useTwoCandidates() {
+  network.claude.candidates = ['Vashti Bunyan', 'Linda Perhacs']
+  network.claude.pick = 'parallelograms'
+  network.spotify.catalog = {
+    ...VASHTI,
+    'Linda Perhacs': [
+      spotifyAlbum({ id: 'parallelograms', name: 'Parallelograms', artists: ['Linda Perhacs'] }),
+    ],
+  }
+}
+
+test('los candidatos raros de Claude se limpian: solo textos, sin repetir y a lo sumo 4', async () => {
+  network.claude.candidates = [
+    42, null, { name: 'x' }, '   ', 'Vashti Bunyan', 'Vashti Bunyan', 'B', 'C', 'D', 'E', 'F',
+  ]
+  network.claude.pick = 'diamond'
+  network.spotify.catalog = VASHTI
+  const searchesBefore = network.spotify.searches.length
+
+  const { status } = await askDaily('weird-candidates')
+
+  assert.equal(status, 200)
+  assert.deepEqual(network.spotify.searches.slice(searchesBefore), ['Vashti Bunyan', 'B', 'C', 'D'])
+})
+
+test('si Claude no devuelve ningún candidato que sea texto, es un 502 sin buscar en Spotify', async () => {
+  network.claude.candidates = [42, null, ['Vashti Bunyan']]
+  const searchesBefore = network.spotify.searches.length
+
+  const { status, claudeCalls } = await countClaudeCalls(() => askDaily('no-string-candidates'))
+
+  assert.equal(status, 502)
+  assert.equal(claudeCalls, 1)
+  assert.equal(network.spotify.searches.length, searchesBefore)
+})
+
+test('si la búsqueda de un candidato falla, se sigue con los que respondieron', async (t) => {
+  useTwoCandidates()
+  network.spotify.statusByArtist = { 'Vashti Bunyan': 500 }
+  t.mock.method(console, 'error', () => {})
+  t.mock.method(console, 'warn', () => {})
+
+  const { status, body } = await askDaily('one-candidate-fails')
+
+  assert.equal(status, 200)
+  assert.equal(body.daily.album, 'Parallelograms')
+  assert.deepEqual(listedIds(), ['parallelograms'])
+})
+
+test('si un candidato falla y el otro no tiene discos, remember trae solo al que se revisó', async (t) => {
+  network.claude.candidates = ['Vashti Bunyan', 'Artista Fantasma']
+  network.spotify.catalog = VASHTI
+  network.spotify.statusByArtist = { 'Vashti Bunyan': 500 }
+  t.mock.method(console, 'error', () => {})
+  t.mock.method(console, 'warn', () => {})
+
+  const { status, body } = await askDaily('one-fails-other-empty')
+
+  assert.equal(status, 422)
+  assert.deepEqual(body.remember, ['Artista Fantasma'])
 })
