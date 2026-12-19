@@ -1,6 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Plus, Search, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
+import { focusAfterRemoval, searchStatus } from '../lib/a11y'
 import {
   MAX_GUSTOS,
   MIN_GUSTOS,
@@ -41,6 +43,37 @@ function Gustos({ state, onDone }: GustosProps) {
   const [searching, setSearching] = useState(false)
   const [searchError, setSearchError] = useState<string | null>(null)
 
+  // Foco después de sacar un Gusto: su chip desaparece y, si no hacemos
+  // nada, el foco cae al <body>. Guardamos a dónde tiene que ir (el id del
+  // chip que queda en su lugar, o 'buscador' si no queda ninguno) y un
+  // efecto lo mueve cuando React ya actualizó la lista.
+  const [focusTarget, setFocusTarget] = useState<number | 'buscador' | null>(
+    null,
+  )
+  const searchRef = useRef<HTMLInputElement>(null)
+  // Los botones "Sacar" de cada chip, por id del Gusto.
+  const removeButtons = useRef(new Map<number, HTMLButtonElement>())
+
+  useEffect(() => {
+    if (focusTarget === null) return
+    const el =
+      focusTarget === 'buscador'
+        ? searchRef.current
+        : (removeButtons.current.get(focusTarget) ?? searchRef.current)
+    el?.focus()
+    setFocusTarget(null)
+  }, [focusTarget])
+
+  async function handleRemove(id: number) {
+    // Se calcula antes de sacar, con la lista como la ve el usuario ahora.
+    const next = focusAfterRemoval(
+      gustos.map((g) => g.id),
+      id,
+    )
+    const ok = await remove(id)
+    if (ok) setFocusTarget(next ?? 'buscador')
+  }
+
   // Busca mientras escribe, 300 ms después de la última tecla. Si cambia el
   // texto antes de que llegue la respuesta, la anterior se cancela.
   useEffect(() => {
@@ -69,6 +102,12 @@ function Gustos({ state, onDone }: GustosProps) {
     }
   }, [query, tipo])
 
+  const status = searchStatus({
+    query,
+    searching,
+    count: results.length,
+    error: searchError !== null,
+  })
   const chosen = new Set(gustos.map((g) => `${g.tipo}:${g.spotifyId}`))
   const full = gustos.length >= MAX_GUSTOS
   // Para deshabilitar "agregar" cuentan también los que están en camino: si
@@ -106,7 +145,11 @@ function Gustos({ state, onDone }: GustosProps) {
                 key={g.id}
                 gusto={g}
                 removing={isRemoving(g.id)}
-                onRemove={() => remove(g.id)}
+                onRemove={() => handleRemove(g.id)}
+                buttonRef={(el) => {
+                  if (el) removeButtons.current.set(g.id, el)
+                  else removeButtons.current.delete(g.id)
+                }}
               />
             ))}
           </ul>
@@ -141,6 +184,7 @@ function Gustos({ state, onDone }: GustosProps) {
           </span>
           <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           <input
+            ref={searchRef}
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -155,10 +199,23 @@ function Gustos({ state, onDone }: GustosProps) {
             {searchError}
           </p>
         )}
-        {searching && <p className="text-sm text-subdued">Buscando…</p>}
-        {!searching && query.trim() && results.length === 0 && !searchError && (
-          <p className="text-sm text-subdued">No encontramos nada con eso.</p>
-        )}
+        {/* Región que anuncia el estado de la búsqueda al lector de pantalla
+            (role="status" = aria-live polite: habla cuando el usuario hace
+            una pausa, sin interrumpir). Tiene que existir siempre en el DOM:
+            si aparece junto con el texto, muchos lectores no la anuncian.
+            "Buscando…" y "No encontramos…" se ven como antes; la cantidad de
+            resultados solo se escucha (la lista ya se ve), y sin nada que
+            decir queda sr-only para no sumar un hueco al layout. */}
+        <p
+          role="status"
+          aria-live="polite"
+          className={cn(
+            'text-sm text-subdued',
+            (!status || (!searching && results.length > 0)) && 'sr-only',
+          )}
+        >
+          {status}
+        </p>
 
         <ul className="flex flex-col divide-y divide-border">
           {results.map((r) => {
@@ -255,11 +312,14 @@ function GustoChip({
   gusto,
   removing,
   onRemove,
+  buttonRef,
 }: {
   gusto: Gusto
   // Mientras se está sacando: el botón avisa que está ocupado e ignora clics.
   removing: boolean
   onRemove: () => void
+  // Para que la pantalla pueda enfocar este botón (ver handleRemove).
+  buttonRef: (el: HTMLButtonElement | null) => void
 }) {
   return (
     <li className="flex items-center gap-2 rounded-lg border border-border bg-surface py-1 pl-1 pr-2">
@@ -269,6 +329,7 @@ function GustoChip({
         {gusto.artista && <span className="text-subdued"> · {gusto.artista}</span>}
       </span>
       <button
+        ref={buttonRef}
         type="button"
         onClick={() => {
           if (!removing) onRemove()
