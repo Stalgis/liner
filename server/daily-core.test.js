@@ -41,6 +41,10 @@ beforeEach(() => {
   network.spotify.status = 200
   network.spotify.unreachable = false
   network.spotify.hang = false
+  network.spotify.retryAfter = null
+  network.spotify.failTimes = Infinity
+  network.spotify.meRetryAfter = null
+  network.spotify.meFailTimes = Infinity
   network.spotify.meStatus = 200
   network.spotify.meUnreachable = false
   network.spotify.meHang = false
@@ -267,9 +271,9 @@ test('si la sesión de Spotify venció, es un 401 y no se pagan Liner notes', as
   assert.equal(claudeCalls, 1, 'solo la de candidatos')
 })
 
-test('si Spotify no responde (429 o sin red), es un 502 y no se pagan Liner notes', async () => {
+test('si Spotify no responde (500 o sin red), es un 502 y no se pagan Liner notes', async () => {
   for (const [userId, breakSpotify] of [
-    ['spotify-429', () => { network.spotify.status = 429 }],
+    ['spotify-500', () => { network.spotify.status = 500 }],
     ['spotify-down', () => { network.spotify.unreachable = true }],
   ]) {
     useVashti()
@@ -354,9 +358,9 @@ test('un token de Spotify inventado es un 401 sin llamar a Claude', async () => 
   assert.equal(claudeCalls, 0)
 })
 
-test('si no se puede confirmar el token con Spotify (429 o sin red), es un 502 sin llamar a Claude', async () => {
+test('si no se puede confirmar el token con Spotify (500 o sin red), es un 502 sin llamar a Claude', async () => {
   for (const [userId, breakMe] of [
-    ['me-429', () => { network.spotify.meStatus = 429 }],
+    ['me-500', () => { network.spotify.meStatus = 500 }],
     ['me-down', () => { network.spotify.meUnreachable = true }],
   ]) {
     useVashti()
@@ -769,4 +773,76 @@ test('un error pasajero de Claude (529) se reintenta UNA sola vez', { timeout: 1
   assert.equal(status, 500)
   assert.equal(claudeCalls, 2, 'el pedido original y un reintento')
   assert.equal(network.supabase.rows[0].resultado, 'error')
+})
+
+// --- 429 de Spotify: Retry-After ---------------------------------------------
+
+const RATE_LIMITED = 'Spotify nos pidió que esperemos un poco. Probá de nuevo en unos minutos.'
+
+test('un 429 de Spotify con Retry-After corto se espera y se reintenta una vez', async (t) => {
+  useVashti()
+  network.spotify.status = 429
+  network.spotify.retryAfter = '0'
+  network.spotify.failTimes = 1
+  t.mock.method(console, 'warn', () => {})
+  const searchesBefore = network.spotify.searches.length
+
+  const { status } = await askDaily('spotify-429-retry')
+
+  assert.equal(status, 200)
+  assert.equal(network.spotify.searches.length - searchesBefore, 2, 'la búsqueda y su reintento')
+})
+
+test('un 429 de Spotify con Retry-After largo no se espera: 503 con un mensaje claro', async (t) => {
+  useVashti()
+  network.spotify.status = 429
+  network.spotify.retryAfter = '30'
+  t.mock.method(console, 'error', () => {})
+  const searchesBefore = network.spotify.searches.length
+
+  const { status, body, claudeCalls } = await countClaudeCalls(() => askDaily('spotify-429-long'))
+
+  assert.equal(status, 503)
+  assert.equal(body.error, RATE_LIMITED)
+  assert.equal(network.spotify.searches.length - searchesBefore, 1, 'sin reintento')
+  assert.equal(claudeCalls, 1, 'solo la de candidatos')
+})
+
+test('si el reintento también da 429, se rinde con el mensaje de Spotify saturado', async (t) => {
+  useVashti()
+  network.spotify.status = 429
+  network.spotify.retryAfter = '0'
+  t.mock.method(console, 'warn', () => {})
+  const searchesBefore = network.spotify.searches.length
+
+  const { status, body } = await askDaily('spotify-429-twice')
+
+  assert.equal(status, 503)
+  assert.equal(body.error, RATE_LIMITED)
+  assert.equal(network.spotify.searches.length - searchesBefore, 2)
+})
+
+test('un 429 al confirmar el token con Spotify da el mensaje de Spotify saturado, sin llamar a Claude', async (t) => {
+  useVashti()
+  network.spotify.meStatus = 429
+  network.spotify.meRetryAfter = '30'
+  t.mock.method(console, 'error', () => {})
+
+  const { status, body, claudeCalls } = await countClaudeCalls(() => askDaily('me-429'))
+
+  assert.equal(status, 503)
+  assert.equal(body.error, RATE_LIMITED)
+  assert.equal(claudeCalls, 0)
+})
+
+test('un 429 al confirmar el token con Retry-After corto se reintenta y sigue', async (t) => {
+  useVashti()
+  network.spotify.meStatus = 429
+  network.spotify.meRetryAfter = '0'
+  network.spotify.meFailTimes = 1
+  t.mock.method(console, 'warn', () => {})
+
+  const { status } = await askDaily('me-429-retry')
+
+  assert.equal(status, 200)
 })

@@ -14,6 +14,9 @@ const REAL_TIMEOUTS = { ...timeouts }
 beforeEach(() => {
   network.spotifyApp.hang = false
   network.spotifyApp.status = 200
+  network.spotifyApp.retryAfter = null
+  network.spotifyApp.failTimes = Infinity
+  network.spotifyApp.searches = []
   Object.assign(timeouts, REAL_TIMEOUTS)
 })
 
@@ -30,4 +33,31 @@ test('si Spotify no responde, la búsqueda se corta sola en vez de quedar colgad
   timeouts.requestMs = 50
 
   await assert.rejects(spotifyAppGet('/search?q=x&type=artist&limit=10'))
+})
+
+test('un 429 con Retry-After corto se espera y se reintenta una vez', async () => {
+  network.spotifyApp.status = 429
+  network.spotifyApp.retryAfter = '0'
+  network.spotifyApp.failTimes = 1
+
+  const data = await spotifyAppGet('/search?q=x&type=artist&limit=10')
+
+  assert.ok(data.artists)
+  assert.equal(network.spotifyApp.searches.length, 2)
+})
+
+test('un 429 con Retry-After largo no se reintenta', async () => {
+  network.spotifyApp.status = 429
+  network.spotifyApp.retryAfter = '30'
+
+  await assert.rejects(spotifyAppGet('/search?q=x&type=artist&limit=10'), /429/)
+  assert.equal(network.spotifyApp.searches.length, 1)
+})
+
+test('si el reintento también da 429, se rinde (no reintenta para siempre)', async () => {
+  network.spotifyApp.status = 429
+  network.spotifyApp.retryAfter = '0'
+
+  await assert.rejects(spotifyAppGet('/search?q=x&type=artist&limit=10'), /429/)
+  assert.equal(network.spotifyApp.searches.length, 2)
 })

@@ -114,11 +114,25 @@ function hangUntilAborted(init) {
   })
 }
 
-const json = (body, status = 200) =>
+// `retryAfter` (opcional): el header Retry-After, como lo manda Spotify en
+// un 429 (segundos, como string).
+const json = (body, status = 200, retryAfter = null) =>
   new Response(JSON.stringify(body), {
     status,
-    headers: { 'content-type': 'application/json' },
+    headers: {
+      'content-type': 'application/json',
+      ...(retryAfter === null ? {} : { 'retry-after': retryAfter }),
+    },
   })
+
+// ¿Este pedido tiene que fallar? `failTimes` es cuántos pedidos fallan con
+// el `status` configurado antes de responder bien (Infinity = siempre). Así
+// se prueba "falla una vez y el reintento sale bien".
+function shouldFail(config, status) {
+  if (status === 200 || config.failTimes <= 0) return false
+  config.failTimes -= 1
+  return true
+}
 
 // Instala el fetch falso y devuelve un controlador para configurarlo e
 // inspeccionar lo que se le pidió. Cada test puede cambiar sus campos.
@@ -148,8 +162,14 @@ export function installFakeNetwork() {
       unreachable: false,
       // Si es true, las búsquedas nunca responden (ver hangUntilAborted).
       hang: false,
+      // Header Retry-After de las respuestas con error (null = sin header).
+      retryAfter: null,
+      // Cuántas búsquedas fallan con `status` antes de responder bien.
+      failTimes: Infinity,
       // Lo mismo para GET /v1/me (quién es el dueño del token).
       meStatus: 200,
+      meRetryAfter: null,
+      meFailTimes: Infinity,
       meUnreachable: false,
       meHang: false,
       // Artistas buscados, en orden.
@@ -170,6 +190,10 @@ export function installFakeNetwork() {
       status: 200,
       // Si es true, Spotify nunca responde, ni al token ni a las búsquedas.
       hang: false,
+      // Header Retry-After de las búsquedas con error (null = sin header).
+      retryAfter: null,
+      // Cuántas búsquedas fallan con `status` antes de responder bien.
+      failTimes: Infinity,
     },
     supabase: {
       // La tabla `generaciones`: { id, usuario, resultado }. Todas cuentan
@@ -230,8 +254,15 @@ export function installFakeNetwork() {
     if (url.hostname === 'api.spotify.com' && url.pathname === '/v1/me') {
       if (network.spotify.meUnreachable) throw new TypeError('fetch failed')
       if (network.spotify.meHang) return hangUntilAborted(init)
-      if (network.spotify.meStatus !== 200) {
-        return json({ error: { status: network.spotify.meStatus } }, network.spotify.meStatus)
+      const me = { failTimes: network.spotify.meFailTimes }
+      const meFails = shouldFail(me, network.spotify.meStatus)
+      network.spotify.meFailTimes = me.failTimes
+      if (meFails) {
+        return json(
+          { error: { status: network.spotify.meStatus } },
+          network.spotify.meStatus,
+          network.spotify.meRetryAfter,
+        )
       }
       const token = new Headers(init.headers).get('authorization') ?? ''
       const userId = /^Bearer token:(.+)$/.exec(token)?.[1]
@@ -266,8 +297,12 @@ export function installFakeNetwork() {
         limit: Number(url.searchParams.get('limit')),
       })
       if (network.spotifyApp.hang) return hangUntilAborted(init)
-      if (network.spotifyApp.status !== 200) {
-        return json({ error: { status: network.spotifyApp.status } }, network.spotifyApp.status)
+      if (shouldFail(network.spotifyApp, network.spotifyApp.status)) {
+        return json(
+          { error: { status: network.spotifyApp.status } },
+          network.spotifyApp.status,
+          network.spotifyApp.retryAfter,
+        )
       }
       return json({ [`${type}s`]: { items: network.spotifyApp.results[type] ?? [] } })
     }
@@ -277,8 +312,12 @@ export function installFakeNetwork() {
       const artist = /artist:"(.*)"/.exec(url.searchParams.get('q'))?.[1]
       network.spotify.searches.push(artist)
       if (network.spotify.hang) return hangUntilAborted(init)
-      if (network.spotify.status !== 200) {
-        return json({ error: { status: network.spotify.status } }, network.spotify.status)
+      if (shouldFail(network.spotify, network.spotify.status)) {
+        return json(
+          { error: { status: network.spotify.status } },
+          network.spotify.status,
+          network.spotify.retryAfter,
+        )
       }
       return json({ albums: { items: network.spotify.catalog[artist] ?? [] } })
     }

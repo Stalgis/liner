@@ -4,6 +4,7 @@
 // No depende de Express ni de Vercel: recibe el body ya parseado y devuelve
 // { status, body } para que cada envoltorio lo mande como corresponda.
 
+import { setTimeout as sleep } from 'node:timers/promises'
 import Anthropic from '@anthropic-ai/sdk'
 import { startGeneration } from './generation-limits.js'
 import { verifyLinerToken } from './liner-auth.js'
@@ -126,16 +127,17 @@ function pickEdition(editions) {
 // Trae de Spotify los álbumes reales de un artista, una edición por disco.
 // Devuelve uno de:
 //   { ok: true, albums: [{ id, album, artist, releaseDate, coverUrl, spotifyUrl }] }
-//   { ok: false, reason: 'expired' | 'spotify_error' }
+//   { ok: false, reason: 'expired' | 'rate_limited' | 'spotify_error' }
 async function fetchArtistAlbums(artist, token, signal) {
   // Sacamos comillas para no romper la sintaxis de los filtros de búsqueda.
   const q = encodeURIComponent(`artist:"${artist.replace(/"/g, '')}"`)
 
   let res
   try {
-    res = await fetch(
+    res = await spotifyGet(
       `https://api.spotify.com/v1/search?q=${q}&type=album&limit=10`,
-      { headers: { Authorization: `Bearer ${token}` }, signal: spotifySignal(signal) },
+      token,
+      signal,
     )
   } catch (err) {
     console.error('[fetchArtistAlbums] sin respuesta de Spotify:', err.message)
@@ -143,6 +145,7 @@ async function fetchArtistAlbums(artist, token, signal) {
   }
 
   if (res.status === 401) return { ok: false, reason: 'expired' }
+  if (res.status === 429) return { ok: false, reason: 'rate_limited' }
   if (!res.ok) {
     console.error(`[fetchArtistAlbums] Spotify respondió ${res.status}`)
     return { ok: false, reason: 'spotify_error' }
@@ -186,6 +189,42 @@ async function fetchArtistAlbums(artist, token, signal) {
 function spotifySignal(generationSignal) {
   const own = AbortSignal.timeout(timeouts.spotifyMs)
   return generationSignal ? AbortSignal.any([own, generationSignal]) : own
+}
+
+// Spotify responde 429 ("demasiados pedidos") cuando le pegamos muy seguido,
+// con un header Retry-After que dice cuántos segundos esperar. Si es menos
+// que esto, esperamos y reintentamos UNA vez; si pide más, no vale la pena
+// tener al usuario mirando la pantalla de carga.
+const MAX_RETRY_AFTER_MS = 2_000
+
+// Retry-After en milisegundos, o null si no vino o no es un número de
+// segundos (también puede ser una fecha HTTP: ahí no reintentamos).
+function retryAfterMs(res) {
+  const header = res.headers.get('retry-after')?.trim()
+  return header && /^\d+$/.test(header) ? Number(header) * 1000 : null
+}
+
+// GET a la Web API de Spotify con el token del usuario. Devuelve la Response
+// (o tira un error si no hubo respuesta). Ante un 429 con Retry-After corto,
+// espera y reintenta una vez; si sigue en 429, devuelve ese 429.
+async function spotifyGet(url, token, generationSignal) {
+  const request = () =>
+    fetch(url, {
+      headers: { Authorization: `Bearer ${token}` },
+      signal: spotifySignal(generationSignal),
+    })
+  const res = await request()
+  if (res.status !== 429) return res
+
+  const wait = retryAfterMs(res)
+  if (wait === null || wait >= MAX_RETRY_AFTER_MS) {
+    console.error(`[spotify] 429 con Retry-After=${res.headers.get('retry-after')}: no reintentamos`)
+    return res
+  }
+  console.warn(`[spotify] 429: esperamos ${wait} ms y reintentamos una vez`)
+  // Si mientras esperamos se vence la Generación, sleep() tira un error.
+  await sleep(wait, undefined, { signal: generationSignal })
+  return request()
 }
 
 // Saca el primer objeto JSON del texto de una respuesta de Claude.
@@ -238,6 +277,12 @@ const SPOTIFY_ERRORS = {
   spotify_error: {
     status: 502,
     error: 'No pudimos consultar Spotify, probá de nuevo.',
+  },
+  // 429 de Spotify: le estamos pidiendo demasiado seguido. Es un 503 (y no un
+  // 429) para no confundirlo con el límite diario de Generaciones de Liner.
+  rate_limited: {
+    status: 503,
+    error: 'Spotify nos pidió que esperemos un poco. Probá de nuevo en unos minutos.',
   },
 }
 
@@ -306,19 +351,18 @@ function isNearToday(date) {
 }
 
 // Confirma el token con Spotify y devuelve el id de esa cuenta.
-//   { ok: true, userId } | { ok: false, reason: 'expired' | 'spotify_error' }
+//   { ok: true, userId }
+//   { ok: false, reason: 'expired' | 'rate_limited' | 'spotify_error' }
 async function fetchSpotifyUserId(token) {
   let res
   try {
-    res = await fetch('https://api.spotify.com/v1/me', {
-      headers: { Authorization: `Bearer ${token}` },
-      signal: spotifySignal(),
-    })
+    res = await spotifyGet('https://api.spotify.com/v1/me', token)
   } catch (err) {
     console.error('[fetchSpotifyUserId] sin respuesta de Spotify:', err.message)
     return { ok: false, reason: 'spotify_error' }
   }
   if (res.status === 401) return { ok: false, reason: 'expired' }
+  if (res.status === 429) return { ok: false, reason: 'rate_limited' }
   if (!res.ok) {
     console.error(`[fetchSpotifyUserId] Spotify respondió ${res.status}`)
     return { ok: false, reason: 'spotify_error' }

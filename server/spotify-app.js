@@ -6,6 +6,8 @@
 // Necesita VITE_SPOTIFY_CLIENT_ID (el mismo del login de Spotify) y
 // SPOTIFY_CLIENT_SECRET, que vive SOLO en el backend.
 
+import { setTimeout as sleep } from 'node:timers/promises'
+
 let cached = null // { token, expiresAt }
 
 // Tiempo máximo de cada pedido a Spotify. Sin esto, un fetch que nunca
@@ -45,19 +47,42 @@ async function appToken({ fresh = false } = {}) {
   return cached.token
 }
 
-// GET a la Web API de Spotify con el token de la app. Si el token venció
-// (401), pide otro y reintenta UNA vez. Devuelve el JSON o tira un error.
+// Ante un 429 ("demasiados pedidos"), si el Retry-After pide esperar menos
+// que esto, esperamos y reintentamos UNA vez (mismo criterio que daily-core).
+const MAX_RETRY_AFTER_MS = 2_000
+
+// Retry-After en milisegundos, o null si no vino o no es un número de segundos.
+function retryAfterMs(res) {
+  const header = res.headers.get('retry-after')?.trim()
+  return header && /^\d+$/.test(header) ? Number(header) * 1000 : null
+}
+
+// GET a la Web API de Spotify con el token de la app. Devuelve el JSON o
+// tira un error. Dos reintentos posibles, cada uno UNA sola vez:
+//   - 401: el token de la app venció; pide otro y reintenta.
+//   - 429 con Retry-After corto: espera lo que pide Spotify y reintenta.
 export async function spotifyAppGet(path) {
   let token = await appToken()
-  for (let attempt = 0; attempt < 2; attempt++) {
+  let renewed = false
+  let waited = false
+  for (;;) {
     const res = await fetch(`https://api.spotify.com/v1${path}`, {
       headers: { Authorization: `Bearer ${token}` },
       signal: AbortSignal.timeout(timeouts.requestMs),
     })
     if (res.ok) return res.json()
-    if (res.status !== 401 || attempt === 1) {
-      throw new Error(`Spotify respondió ${res.status}`)
+
+    if (res.status === 401 && !renewed) {
+      renewed = true
+      token = await appToken({ fresh: true })
+      continue
     }
-    token = await appToken({ fresh: true })
+    const wait = res.status === 429 && !waited ? retryAfterMs(res) : null
+    if (wait !== null && wait < MAX_RETRY_AFTER_MS) {
+      waited = true
+      await sleep(wait)
+      continue
+    }
+    throw new Error(`Spotify respondió ${res.status}`)
   }
 }
