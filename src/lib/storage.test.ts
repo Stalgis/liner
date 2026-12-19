@@ -4,7 +4,13 @@
 // localStorage falso.
 import { beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { addToHistory, loadDaily, loadHistory, saveDaily } from './storage.ts'
+import {
+  addToHistory,
+  clearPersonalData,
+  loadDaily,
+  loadHistory,
+  saveDaily,
+} from './storage.ts'
 import type { DailyPick } from '../types'
 
 // Como en el navegador: las claves guardadas son propiedades propias del
@@ -134,4 +140,37 @@ test('sin localStorage (modo privado) nada falla: no hay nada guardado y guardar
   assert.doesNotThrow(() => addToHistory('user', ['Pink Moon — Nick Drake']))
   assert.equal(loadDaily('user', '2026-12-15'), null)
   assert.deepEqual(loadHistory('user'), [])
+})
+
+test('al cerrar sesión se borran el disco, el historial y la conexión con Spotify', () => {
+  saveDaily('user', '2026-12-15', PICK)
+  saveDaily('other-user', '2026-12-15', PICK)
+  addToHistory('user', ['Pink Moon — Nick Drake'])
+  localStorage.setItem('spotify_code_verifier', 'v')
+  localStorage.setItem('spotify_access_token', 'a')
+  localStorage.setItem('spotify_token_expires_at', '123')
+  localStorage.setItem('spotify_refresh_token', 'r')
+  // Lo que no es personal se queda.
+  localStorage.setItem('liner:motion-paused', '1')
+  localStorage.setItem('sb-proyecto-auth-token', 'de supabase')
+
+  clearPersonalData()
+
+  assert.deepEqual(Object.keys(localStorage).sort(), [
+    'liner:motion-paused',
+    'sb-proyecto-auth-token',
+  ])
+  assert.equal(loadDaily('user', '2026-12-15'), null)
+  assert.equal(loadDaily('other-user', '2026-12-15'), null)
+  assert.deepEqual(loadHistory('user'), [])
+})
+
+test('se puede pasar otro storage y sin localStorage no falla', () => {
+  const other = new FakeLocalStorage()
+  other.setItem('liner:history:user', '["x"]')
+  clearPersonalData(other as unknown as Storage)
+  assert.equal(other.getItem('liner:history:user'), null)
+
+  useLocalStorage(brokenLocalStorage)
+  assert.doesNotThrow(() => clearPersonalData())
 })

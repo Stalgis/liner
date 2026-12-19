@@ -9,6 +9,7 @@ import { DevScene } from './scene/DevScene'
 import { devSceneCase } from './scene/devScenario'
 import { useAuth, useGustos, useSpotifyAuth } from './hooks'
 import { MIN_GUSTOS } from './lib/gustos'
+import { clearPersonalData } from './lib/storage'
 
 function App() {
   // Dos sesiones distintas (ver ADR 0001):
@@ -37,9 +38,12 @@ function App() {
     )
   }
 
-  // Cerrar sesión de Liner también desconecta Spotify en este navegador.
+  // Cerrar sesión de Liner también desconecta Spotify en este navegador y
+  // borra lo personal que quedó guardado (disco del día, historial, tokens):
+  // si el navegador es compartido, el siguiente no ve nada del anterior.
   async function signOut() {
     spotify.logout()
+    clearPersonalData()
     await auth.signOut()
     setWantsLogin(false)
   }
