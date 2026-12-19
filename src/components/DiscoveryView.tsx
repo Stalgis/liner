@@ -10,6 +10,7 @@ import { DiscoveryScene } from '@/scene/DiscoveryScene'
 import type { Net } from '@/scene/phase'
 import { useMotionPref } from '@/scene/useMotionPref'
 import { WAITING_STEP_MS, waitingPhrase } from '@/lib/espera'
+import { untilMidnightText } from '@/lib/date'
 
 // Lo que se ve del Descubrimiento: el encabezado (día y catálogo) y la escena
 // del mostrador con lo impreso en la hoja. No carga nada: recibe el estado
@@ -271,6 +272,28 @@ function InsertContent({
           </p>
         </div>
       </section>
+
+      <Tomorrow />
     </article>
+  )
+}
+
+// El pie de la hoja: cuándo llega el próximo disco. Se actualiza cada medio
+// minuto (muestra minutos, no segundos) y no es región viva: es un dato para
+// mirar, no para anunciar.
+function Tomorrow() {
+  const [now, setNow] = useState(() => new Date())
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(new Date()), 30_000)
+    return () => window.clearInterval(id)
+  }, [])
+
+  return (
+    <footer className="border-t border-border px-6 py-5 font-mono text-[11px] text-muted sm:px-10">
+      La batea se renueva a medianoche
+      <span aria-hidden="true"> · </span>
+      <span className="sr-only">, </span>
+      {untilMidnightText(now)}
+    </footer>
   )
 }
