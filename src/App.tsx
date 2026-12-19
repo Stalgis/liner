@@ -1,9 +1,11 @@
 import { lazy, Suspense, useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import Landing from './screen/Landing'
-import Login from './screen/Login'
-import Gustos from './screen/Gustos'
-import { AccountMenu, DailyDiscovery, ConnectSpotify, Logo } from './components'
+// Directo de cada archivo y no del barril './components': el barril
+// re-exporta DailyDiscovery de forma estática y metería su chunk en el
+// principal.
+import { AccountMenu } from './components/AccountMenu'
+import { Logo } from './components/Logo'
 import { Counter } from './scene/Counter'
 import { devSceneCase } from './scene/devScenario'
 import { useAuth, useGustos, useSpotifyAuth } from './hooks'
@@ -13,6 +15,14 @@ import { MIN_GUSTOS } from './lib/gustos'
 // import() dinámico detrás de import.meta.env.DEV, en producción la rama es
 // `null` y Vite ni siquiera genera el chunk: no depende de que el minificador
 // adivine que el import estático quedó sin usar.
+// Cada pantalla se baja cuando hace falta. La Landing queda en el chunk
+// principal porque es lo primero que ve alguien sin cuenta; el resto
+// (login, Gustos, el Descubrimiento con su escena) viene después.
+const Login = lazy(() => import('./screen/Login'))
+const Gustos = lazy(() => import('./screen/Gustos'))
+const DailyDiscovery = lazy(() => import('./components/DailyDiscovery'))
+const ConnectSpotify = lazy(() => import('./components/ConnectSpotify'))
+
 const DevScene = import.meta.env.DEV
   ? lazy(() => import('./scene/DevScene').then((m) => ({ default: m.DevScene })))
   : null
@@ -41,10 +51,12 @@ function App() {
   // 2. Sin cuenta de Liner → landing, o la pantalla de login si tocó "Entrar".
   if (!auth.session) {
     return wantsLogin ? (
-      <Login
-        onSendMagicLink={auth.sendMagicLink}
-        onBack={() => setWantsLogin(false)}
-      />
+      <Suspense fallback={<Loading />}>
+        <Login
+          onSendMagicLink={auth.sendMagicLink}
+          onBack={() => setWantsLogin(false)}
+        />
+      </Suspense>
     ) : (
       <Landing onEnter={() => setWantsLogin(true)} />
     )
@@ -94,15 +106,17 @@ function Home({ session, spotify, onSignOut }: HomeProps) {
         </div>
       </header>
       <main className="mx-auto w-full max-w-[1280px] flex-1 px-5 pb-20 pt-8 sm:px-8 lg:pt-10">
-        {needsGustos || editingGustos ? (
-          <Gustos state={gustos} onDone={() => setEditingGustos(false)} />
-        ) : spotify.user ? (
-          // Por ahora el Descubrimiento del día sale del Spotify conectado;
-          // que salga de los Gustos es el paso siguiente de #7.
-          <DailyDiscovery key={session.user.id} userId={session.user.id} />
-        ) : (
-          <ConnectSpotify />
-        )}
+        <Suspense fallback={<Pending />}>
+          {needsGustos || editingGustos ? (
+            <Gustos state={gustos} onDone={() => setEditingGustos(false)} />
+          ) : spotify.user ? (
+            // Por ahora el Descubrimiento del día sale del Spotify conectado;
+            // que salga de los Gustos es el paso siguiente de #7.
+            <DailyDiscovery key={session.user.id} userId={session.user.id} />
+          ) : (
+            <ConnectSpotify />
+          )}
+        </Suspense>
       </main>
     </Counter>
   )
@@ -117,6 +131,16 @@ function Loading() {
         Cargando…
       </p>
     </div>
+  )
+}
+
+// Mientras baja el chunk de una pantalla dentro del mostrador: el mismo
+// "Cargando…" discreto, sin repetir el logo que ya está en el header.
+function Pending() {
+  return (
+    <p role="status" className="text-[15px] text-muted">
+      Cargando…
+    </p>
   )
 }
 
