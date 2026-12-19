@@ -37,3 +37,23 @@ export function dayHeading(date: string): string {
     .replace(',', '')
   return text.charAt(0).toUpperCase() + text.slice(1)
 }
+
+// Cuánto falta para la próxima medianoche del usuario, en milisegundos.
+// Se arma con la fecha local de mañana a las 0:00 (no sumando 24 h), así los
+// días con cambio de horario de 23 o 25 horas también dan bien.
+export function msUntilMidnight(now: Date = new Date()): number {
+  const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1)
+  return midnight.getTime() - now.getTime()
+}
+
+// El tiempo restante en palabras, para el pie de la hoja: "faltan 5 h 12 min".
+// Redondea los minutos hacia arriba: a las 23:59:30 todavía "falta 1 min",
+// nunca "0 min".
+export function untilMidnightText(now: Date = new Date()): string {
+  const total = Math.max(1, Math.ceil(msUntilMidnight(now) / 60_000))
+  const h = Math.floor(total / 60)
+  const m = total % 60
+  const parts = [h > 0 ? `${h} h` : '', m > 0 ? `${m} min` : ''].filter(Boolean)
+  const verb = h === 0 && m === 1 ? 'falta' : 'faltan'
+  return `${verb} ${parts.join(' ')}`
+}
