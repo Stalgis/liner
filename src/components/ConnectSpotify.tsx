@@ -10,6 +10,8 @@ const AVISOS: Record<SpotifyAuthErrorKind, string> = {
     'Volviste a Liner en otro navegador. Abrí Liner en tu navegador y probá de nuevo.',
   denied:
     'Cancelaste la conexión con Spotify. Cuando quieras, probá de nuevo.',
+  expired:
+    'Tu conexión con Spotify venció. Conectala de nuevo para seguir.',
   'token-exchange':
     'No pudimos terminar de conectar tu Spotify. Probá de nuevo en un rato.',
   unknown:

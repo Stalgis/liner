@@ -1,14 +1,16 @@
 import { useEffect, useState } from 'react'
 import {
   addToHistory,
+  authErrorKind,
   catalogNumber,
   dayHeading,
   fetchTaste,
-  getToken,
   loadDaily,
   loadHistory,
   localDate,
+  login,
   saveDaily,
+  withSpotifyToken,
 } from '../lib'
 import { supabase } from '../lib/supabase'
 import type { DailyPick } from '../types'
@@ -30,6 +32,9 @@ function DailyDiscovery({ userId }: DailyDiscoveryProps) {
   )
   const [loading, setLoading] = useState(() => pick === null)
   const [error, setError] = useState<string | null>(null)
+  // true cuando la conexión con Spotify venció y no se pudo renovar: ahí
+  // Reintentar no sirve, hay que pasar de nuevo por Spotify.
+  const [needsReconnect, setNeedsReconnect] = useState(false)
   // Un contador para poder reintentar (cambia → re-corre el efecto).
   const [attempt, setAttempt] = useState(0)
   // La fecha de la página: la misma que usa la carga.
@@ -55,15 +60,20 @@ function DailyDiscovery({ userId }: DailyDiscoveryProps) {
       setPick(null)
       setLoading(true)
       setError(null)
+      setNeedsReconnect(false)
 
       try {
-        const token = getToken()
-        if (!token) throw new Error('Tu sesión expiró, volvé a entrar.')
         // La sesión de Liner: el backend saca de ahí quién sos.
         const { data: auth } = await supabase.auth.getSession()
         if (!auth.session) throw new Error('Tu sesión de Liner expiró. Volvé a entrar.')
 
-        const taste = await fetchTaste(token)
+        // withSpotifyToken nos da un token vigente (renovándolo si pasó la
+        // hora) y, si Spotify igual dice 401, renueva una vez y repite.
+        // Nos quedamos con el token que funcionó para mandárselo al backend.
+        const { token, taste } = await withSpotifyToken(async (token) => ({
+          token,
+          taste: await fetchTaste(token),
+        }))
         if (taste.topArtists.length === 0 && taste.topTracks.length === 0) {
           throw new Error(
             'Esta cuenta no tiene suficiente historial de escucha en Spotify. Escuchá algo de música y volvé, o probá con otra cuenta.',
@@ -102,8 +112,15 @@ function DailyDiscovery({ userId }: DailyDiscoveryProps) {
       } catch (err) {
         // Log visible en la consola del navegador para diagnosticar.
         console.error('[DailyDiscovery]', err)
-        if (!cancelled)
+        if (cancelled) return
+        if (authErrorKind(err) === 'expired') {
+          setNeedsReconnect(true)
+          setError(
+            'Tu conexión con Spotify venció. Tocá el botón para volver a conectarla.',
+          )
+        } else {
           setError(err instanceof Error ? err.message : 'Error desconocido')
+        }
       } finally {
         if (!cancelled) setLoading(false)
       }
@@ -122,7 +139,20 @@ function DailyDiscovery({ userId }: DailyDiscoveryProps) {
       net={loading ? 'pending' : error ? 'error' : pick ? 'ready' : 'pending'}
       pick={pick}
       error={error}
-      onRetry={() => setAttempt((a) => a + 1)}
+      // Si la conexión venció, el botón lleva a Spotify (login) en vez de
+      // repetir un pedido que va a fallar igual.
+      onRetry={
+        needsReconnect
+          ? () => {
+              login().catch((err) => {
+                console.error('[DailyDiscovery] login', err)
+                setError(
+                  'No pudimos abrir Spotify. Revisá tu conexión y probá de nuevo.',
+                )
+              })
+            }
+          : () => setAttempt((a) => a + 1)
+      }
     />
   )
 }
