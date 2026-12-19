@@ -15,6 +15,8 @@ export const SPOTIFY_STORAGE_KEYS = {
   accessToken: 'spotify_access_token',
   expiresAt: 'spotify_token_expires_at',
   refreshToken: 'spotify_refresh_token',
+  // El id de la cuenta de Liner dueña de esta conexión (ver spotifyOwner.ts).
+  owner: 'spotify_liner_owner',
 } as const
 
 // Renovamos un minuto antes de que venza: así no mandamos un token que

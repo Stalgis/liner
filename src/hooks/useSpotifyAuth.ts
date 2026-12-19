@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   SpotifyAuthError,
   authErrorKind,
@@ -28,12 +28,18 @@ export function useSpotifyAuth() {
   // el efecto corre dos veces e intenta canjear el mismo code dos veces
   // (Spotify lo rechaza la segunda vez porque el code es de un solo uso).
   const didInit = useRef(false)
+  // Sube cada vez que se desconecta. Si init() todavía estaba trayendo el
+  // perfil con el token de antes (por ejemplo, el de otra cuenta de Liner
+  // que se acaba de borrar), su resultado se descarta.
+  const generation = useRef(0)
 
   useEffect(() => {
     if (didInit.current) return
     didInit.current = true
 
     async function init() {
+      const started = generation.current
+      const stale = () => generation.current !== started
       try {
         const params = new URLSearchParams(window.location.search)
         const code = params.get('code')
@@ -57,13 +63,17 @@ export function useSpotifyAuth() {
         const hadConnection = hasStoredConnection()
         const token = await getValidToken()
         if (token) {
-          setUser(await fetchProfile(token))
+          const profile = await fetchProfile(token)
+          if (stale()) return
+          setUser(profile)
         } else if (hadConnection) {
           // Había una conexión pero el refresh_token ya no sirve.
           throw new SpotifyAuthError('expired', 'No se pudo renovar el token')
         }
       } catch (err) {
         console.error('Error de autenticación:', err)
+        // Ya se desconectó mientras tanto: el error es de la conexión vieja.
+        if (stale()) return
         // Solo borramos el token si el problema es de la conexión. Si fue
         // algo pasajero (sin internet, Spotify caído al renovar), lo dejamos
         // para que al recargar se pueda renovar sin reconectar.
@@ -77,11 +87,13 @@ export function useSpotifyAuth() {
     init()
   }, [])
 
-  function logout() {
+  // Estable (useCallback): App la usa dentro de efectos.
+  const logout = useCallback(() => {
+    generation.current += 1
     clearToken()
     setUser(null)
     setAuthError(null)
-  }
+  }, [])
 
   return { user, loading, authError, logout }
 }
