@@ -148,14 +148,18 @@ function Waiting({ still }: { still: boolean }) {
   }, [still])
 
   const phrase = waitingPhrase(elapsed, still)
+  // En computadoras bajas (hasta 900 px de alto) la batea ocupa casi toda la
+  // altura y el texto, que va debajo, quedaba cortado por el borde. Ahí la
+  // frase va más chica y más ancha (entra en un renglón) y sube al hueco que
+  // queda entre la batea y el texto (12 % de la funda; sube 10 %).
   return (
-    <div className="max-w-md text-center [text-shadow:0_1px_12px_rgb(18_14_11/0.9)]">
+    <div className="max-w-md text-center [text-shadow:0_1px_12px_rgb(18_14_11/0.9)] lg:[@media(max-height:900px)]:max-w-xl lg:[@media(max-height:900px)]:-translate-y-[calc(var(--sleeve)*0.1)]">
       <motion.p
         key={phrase}
         initial={still ? false : { opacity: 0 }}
         animate={{ opacity: 1 }}
         transition={{ duration: 0.4 }}
-        className="font-serif text-[26px] leading-tight text-text sm:text-[30px]"
+        className="font-serif text-[26px] leading-tight text-text sm:text-[30px] lg:[@media(max-height:900px)]:text-[22px]"
       >
         {phrase}
       </motion.p>
