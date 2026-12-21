@@ -11,7 +11,8 @@
     "lint": "oxlint",
     "preview": "vite preview",
     "test": "node --test",
-    "prebuild": "node scripts/check-disqueria-fotos.mjs"
+    "prebuild": "node scripts/check-disqueria-fotos.mjs && node scripts/check-env-build.mjs",
+    "check:env": "node scripts/check-env.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.106.0",
