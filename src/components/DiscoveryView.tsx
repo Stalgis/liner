@@ -11,6 +11,7 @@ import type { Net } from '@/scene/phase'
 import { useMotionPref } from '@/scene/useMotionPref'
 import { WAITING_STEP_MS, waitingPhrase } from '@/lib/espera'
 import { untilMidnightText } from '@/lib/date'
+import { safeHttpsUrl } from '@/lib/url'
 
 // Lo que se ve del Descubrimiento: el encabezado (día y catálogo) y la escena
 // del mostrador con lo impreso en la hoja. No carga nada: recibe el estado
@@ -94,7 +95,8 @@ export function DiscoveryView({
         sleeve={
           pick
             ? {
-                coverUrl: pick.coverUrl,
+                // Solo una tapa https: si no, queda la funda tipográfica.
+                coverUrl: safeHttpsUrl(pick.coverUrl) ?? '',
                 title: pick.album,
                 artist: pick.artist,
                 alt: `Tapa de ${pick.album}, de ${pick.artist}`,
@@ -201,6 +203,9 @@ function InsertContent({
   heading: string
   catalog: string
 }) {
+  // El link sale del backend o de lo guardado en el navegador: si no es
+  // https (por ejemplo, un `javascript:`), no se muestra el botón.
+  const listenUrl = safeHttpsUrl(pick.spotifyUrl)
   return (
     <article>
       <header className="px-6 pb-8 pt-6 sm:px-10 sm:pb-10 sm:pt-7">
@@ -224,16 +229,18 @@ function InsertContent({
         </p>
 
         <div className="mt-7 flex flex-wrap items-center gap-x-6 gap-y-3">
-          <a
-            href={pick.spotifyUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex h-11 items-center gap-2 rounded-lg bg-primary px-5 text-[15px] font-medium text-primary-foreground transition-[background-color,transform] duration-150 ease-out-liner hover:bg-primary/85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background active:scale-[0.98]"
-          >
-            <span aria-hidden="true" className="size-2 rounded-full bg-spotify" />
-            Escuchar en Spotify
-            <ArrowUpRight aria-hidden="true" className="size-4 opacity-70" />
-          </a>
+          {listenUrl && (
+            <a
+              href={listenUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex h-11 items-center gap-2 rounded-lg bg-primary px-5 text-[15px] font-medium text-primary-foreground transition-[background-color,transform] duration-150 ease-out-liner hover:bg-primary/85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background active:scale-[0.98]"
+            >
+              <span aria-hidden="true" className="size-2 rounded-full bg-spotify" />
+              Escuchar en Spotify
+              <ArrowUpRight aria-hidden="true" className="size-4 opacity-70" />
+            </a>
+          )}
           {/* Atajos en mobile, donde la página queda larga */}
           <nav aria-label="En esta página" className="flex gap-4 lg:hidden">
             <a href="#notas" className="inline-flex min-h-11 items-center text-[15px] text-subdued underline underline-offset-4">

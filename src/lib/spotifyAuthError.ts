@@ -20,6 +20,9 @@ export type SpotifyAuthErrorKind =
   // La conexión con Spotify venció y no se pudo renovar con el
   // refresh_token (revocado, o se conectó antes de que lo guardáramos).
   | 'expired'
+  // Volvimos con ?code pero el ?state no es el que guardamos al salir: el
+  // login no lo empezó este navegador (o es un link armado por otro).
+  | 'state-mismatch'
   | 'unknown'
 
 // Error con un motivo distinguible. Usamos campos comunes (no "parameter
@@ -59,4 +62,15 @@ export function classifyRedirectError(error: string): SpotifyAuthErrorKind {
 // error (por ejemplo, se cortó internet y fetch tiró TypeError), es 'unknown'.
 export function authErrorKind(err: unknown): SpotifyAuthErrorKind {
   return err instanceof SpotifyAuthError ? err.kind : 'unknown'
+}
+
+// ¿El ?state que trajo Spotify es el que guardamos al mandar al usuario al
+// login? Sin esto, cualquiera podría armar un link /callback?code=... con un
+// code SUYO y conectar su Spotify en la cuenta de otra persona (CSRF del
+// login). Vacío o faltante nunca es válido.
+export function redirectStateMatches(
+  expected: string | null,
+  received: string | null,
+): boolean {
+  return Boolean(expected) && expected === received
 }

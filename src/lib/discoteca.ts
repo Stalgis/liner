@@ -8,6 +8,12 @@
 // `node --test` sin red ni variables de entorno. La lectura en sí está en
 // src/hooks/useDiscoteca.ts.
 
+import { safeHttpsUrl } from './url.ts'
+
+// safeHttpsUrl vive en url.ts (la comparten la funda y el Descubrimiento
+// del día). Se reexporta para no romper los imports de antes.
+export { safeHttpsUrl }
+
 // La ruta de la pantalla. No hay router: App.tsx lee window.location.
 export const DISCOTECA_PATH = '/discoteca'
 
@@ -55,18 +61,6 @@ export interface Disco {
   coverUrl: string | null
   spotifyUrl: string | null
   notes: LinerNotes
-}
-
-// Solo dejamos pasar URLs https. Las escribe el backend, pero igual: una
-// URL `javascript:` en un href sería un agujero.
-export function safeHttpsUrl(value: unknown): string | null {
-  if (typeof value !== 'string') return null
-  try {
-    const url = new URL(value)
-    return url.protocol === 'https:' ? url.href : null
-  } catch {
-    return null
-  }
 }
 
 // De liner_notes (jsonb) nos quedamos solo con los campos conocidos que

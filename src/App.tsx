@@ -11,6 +11,11 @@ import { devSceneCase } from './scene/devScenario'
 import { useAuth, useGustos, useSpotifyAuth } from './hooks'
 import { MIN_GUSTOS } from './lib/gustos'
 import { clearPersonalData } from './lib/storage'
+import {
+  decideSpotifyOwner,
+  readSpotifyOwner,
+  writeSpotifyOwner,
+} from './lib/spotifyOwner'
 import { DISCOTECA_PATH, isDiscotecaPath } from './lib/discoteca'
 
 // La escena de prueba (?escena=lenta, etc.) es solo de desarrollo. Con
@@ -34,9 +39,30 @@ function App() {
   // Dos sesiones distintas (ver ADR 0001):
   // - la cuenta de Liner (Supabase), que es la que manda;
   // - la conexión con Spotify, opcional, que va adentro de la cuenta.
-  const auth = useAuth()
   const spotify = useSpotifyAuth()
+  const { logout: disconnectSpotify } = spotify
+  // Si la sesión de Liner termina sola (vence, se cierra en otra pestaña),
+  // se borra lo mismo que con "Cerrar sesión": el siguiente que use este
+  // navegador no hereda el Spotify ni el disco del anterior.
+  const auth = useAuth(() => {
+    disconnectSpotify()
+    clearPersonalData()
+  })
   const [wantsLogin, setWantsLogin] = useState(false)
+
+  // La conexión de Spotify guardada es de UNA cuenta de Liner. Si entra otra
+  // (sin pasar por "Cerrar sesión"), se borra la del anterior.
+  const userId = auth.session?.user.id ?? null
+  useEffect(() => {
+    if (!userId) return
+    const decision = decideSpotifyOwner(readSpotifyOwner(), userId)
+    if (decision === 'keep') return
+    if (decision === 'clear') {
+      disconnectSpotify()
+      clearPersonalData()
+    }
+    writeSpotifyOwner(userId)
+  }, [userId, disconnectSpotify])
 
   // Datos de prueba aislados (solo en desarrollo): ?escena=lenta, etc.
   const devCase = import.meta.env.DEV ? devSceneCase() : null

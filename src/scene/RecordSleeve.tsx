@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { cn } from '@/lib/utils'
+import { safeHttpsUrl } from '@/lib/url'
 
 // La funda: la tapa real del disco, como objeto de cartón mate. Si la imagen
 // tarda o falla, debajo queda una funda tipográfica con el título y el
@@ -23,6 +24,10 @@ export function RecordSleeve({
 }: RecordSleeveProps) {
   const [loaded, setLoaded] = useState(false)
   const [failed, setFailed] = useState(false)
+  // Solo cargamos tapas https. Cualquier otra cosa (vacía, http, un
+  // `javascript:`) se trata como una imagen que falló: queda la funda.
+  const src = safeHttpsUrl(coverUrl)
+  const showImage = src !== null && !failed
 
   return (
     <div
@@ -42,9 +47,9 @@ export function RecordSleeve({
         </div>
       </div>
 
-      {!failed && (
+      {showImage && (
         <img
-          src={coverUrl}
+          src={src}
           alt={alt}
           onLoad={() => setLoaded(true)}
           onError={() => setFailed(true)}
@@ -54,7 +59,7 @@ export function RecordSleeve({
           )}
         />
       )}
-      {failed && <span className="sr-only">{alt}</span>}
+      {!showImage && <span className="sr-only">{alt}</span>}
 
       {/* Cartón: la fibra mate y los cantos bajo la lámpara */}
       <div

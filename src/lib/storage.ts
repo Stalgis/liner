@@ -69,9 +69,10 @@ export function addToHistory(userId: string, entries: unknown) {
 
 // Al cerrar sesión en Liner borramos todo lo personal que quedó en este
 // navegador: el disco del día y el historial de cada usuario, y la conexión
-// con Spotify (token, refresh_token y el code_verifier de un login a medio
-// terminar). Sin esto, en un navegador compartido el siguiente veía el disco
-// del anterior. Las preferencias del dispositivo (como pausar el movimiento,
+// con Spotify (token, refresh_token, el code_verifier y el state de un
+// login a medio terminar y la cuenta de Liner dueña de la conexión). Sin esto, en un
+// navegador compartido el siguiente veía el disco del anterior. Las
+// preferencias del dispositivo (como pausar el movimiento,
 // liner:motion-paused) se quedan: no son de nadie en particular.
 const PERSONAL_PREFIXES = ['liner:daily:', 'liner:history:']
 
