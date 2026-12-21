@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { createPendingSet } from '../lib/a11y'
 import {
   addGusto,
   loadGustos,
@@ -54,17 +55,55 @@ export function useGustos(userId: string) {
     }
   }
 
+  // Acciones en curso, para que el doble clic no mande dos veces lo mismo
+  // (el segundo "agregar" chocaba con la restricción unique de la base).
+  // - `guard` es un registro común que se entera al instante del clic.
+  // - `pending` es su copia en estado de React, para que la pantalla
+  //   pueda deshabilitar el botón y mostrar que está en curso.
+  const guard = useRef(createPendingSet<string>()).current
+  const [pending, setPending] = useState<ReadonlySet<string>>(new Set())
+
+  // Corre `action` solo si `key` no estaba ya en curso. Si estaba, no hace
+  // nada y devuelve false (el clic repetido se ignora).
+  async function once(key: string, action: () => Promise<boolean>) {
+    if (!guard.start(key)) return false
+    setPending((s) => new Set(s).add(key))
+    try {
+      return await action()
+    } finally {
+      guard.finish(key)
+      setPending((s) => {
+        const next = new Set(s)
+        next.delete(key)
+        return next
+      })
+    }
+  }
+
+  const addKey = (r: ResultadoBusqueda) => `add:${r.tipo}:${r.spotifyId}`
+  const removeKey = (id: number) => `remove:${id}`
+
   const add = (r: ResultadoBusqueda) =>
-    run(async () => {
-      const saved = await addGusto(r)
-      setGustos((list) => [...list, saved])
-    }, 'No pudimos agregarlo. ¿Ya llegaste a 10, o ya lo tenías?')
+    once(addKey(r), () =>
+      run(async () => {
+        const saved = await addGusto(r)
+        setGustos((list) => [...list, saved])
+      }, 'No pudimos agregarlo. ¿Ya llegaste a 10, o ya lo tenías?'),
+    )
 
   const remove = (id: number) =>
-    run(async () => {
-      await removeGusto(id)
-      setGustos((list) => list.filter((g) => g.id !== id))
-    }, 'No pudimos sacarlo. Probá de nuevo.')
+    once(removeKey(id), () =>
+      run(async () => {
+        await removeGusto(id)
+        setGustos((list) => list.filter((g) => g.id !== id))
+      }, 'No pudimos sacarlo. Probá de nuevo.'),
+    )
+
+  // Para la pantalla: ¿este resultado se está agregando? ¿este Gusto se
+  // está sacando? ¿cuántos se están agregando (cuentan para el tope de 10)?
+  const isAdding = (r: ResultadoBusqueda) => pending.has(addKey(r))
+  const isRemoving = (id: number) => pending.has(removeKey(id))
+  const addingCount = [...pending].filter((k) => k.startsWith('add:')).length
 
   const setPreferencia = (value: Preferencia | null) =>
     run(async () => {
@@ -72,5 +111,16 @@ export function useGustos(userId: string) {
       setPreferenciaState(value)
     }, 'No pudimos guardar tu preferencia. Probá de nuevo.')
 
-  return { gustos, preferencia, loading, error, add, remove, setPreferencia }
+  return {
+    gustos,
+    preferencia,
+    loading,
+    error,
+    add,
+    remove,
+    setPreferencia,
+    isAdding,
+    isRemoving,
+    addingCount,
+  }
 }
