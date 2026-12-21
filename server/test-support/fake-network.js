@@ -14,6 +14,8 @@ export function spotifyAlbum({
   artists,
   releaseDate = '2000',
   type = 'album',
+  // Las tapas en sus tamaños, como las manda Spotify. Por defecto, una sola.
+  images = [{ url: `https://img.example/${id}.jpg` }],
 }) {
   return {
     id,
@@ -21,7 +23,7 @@ export function spotifyAlbum({
     album_type: type,
     release_date: releaseDate,
     artists: artists.map((artistName) => ({ name: artistName })),
-    images: [{ url: `https://img.example/${id}.jpg` }],
+    images,
     external_urls: { spotify: `https://open.spotify.com/album/${id}` },
   }
 }
@@ -66,10 +68,17 @@ const base64url = (data) =>
 
 // Token de sesión de Liner para `userId` (el `sub`, como el id de auth.users).
 // options.expired: vencido hace una hora. options.forged: firmado con otra
-// clave (de otro proyecto, o inventado).
-export async function linerTokenFor(userId, { expired = false, forged = false } = {}) {
+// clave (de otro proyecto, o inventado). options.claims: reemplaza claims del
+// payload (un valor undefined la saca). options.kid: otro id de clave en el
+// header (null = sin kid).
+export async function linerTokenFor(
+  userId,
+  { expired = false, forged = false, claims = {}, kid = LINER_KID } = {},
+) {
   const now = Math.floor(Date.now() / 1000)
-  const header = base64url(JSON.stringify({ alg: 'ES256', typ: 'JWT', kid: LINER_KID }))
+  const header = base64url(
+    JSON.stringify({ alg: 'ES256', typ: 'JWT', ...(kid === null ? {} : { kid }) }),
+  )
   const payload = base64url(
     JSON.stringify({
       sub: userId,
@@ -78,6 +87,7 @@ export async function linerTokenFor(userId, { expired = false, forged = false } 
       iss: `${FAKE_SUPABASE_URL}/auth/v1`,
       iat: now - 60,
       exp: expired ? now - 3600 : now + 3600,
+      ...claims,
     }),
   )
   const key = (forged ? strangerKeys : linerKeys).privateKey
@@ -102,11 +112,37 @@ export function spotifyArtist({ id, name, image = true }) {
   }
 }
 
-const json = (body, status = 200) =>
+// Un pedido que nunca responde (servidor colgado). Solo termina si quien lo
+// hizo lo cancela con su AbortSignal: así probamos que el código pone
+// timeouts. Sin signal, la promesa queda pendiente para siempre (el bug).
+function hangUntilAborted(init) {
+  return new Promise((_, reject) => {
+    const signal = init.signal
+    if (!signal) return
+    if (signal.aborted) return reject(signal.reason)
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+  })
+}
+
+// `retryAfter` (opcional): el header Retry-After, como lo manda Spotify en
+// un 429 (segundos, como string).
+const json = (body, status = 200, retryAfter = null) =>
   new Response(JSON.stringify(body), {
     status,
-    headers: { 'content-type': 'application/json' },
+    headers: {
+      'content-type': 'application/json',
+      ...(retryAfter === null ? {} : { 'retry-after': retryAfter }),
+    },
   })
+
+// ¿Este pedido tiene que fallar? `failTimes` es cuántos pedidos fallan con
+// el `status` configurado antes de responder bien (Infinity = siempre). Así
+// se prueba "falla una vez y el reintento sale bien".
+function shouldFail(config, status) {
+  if (status === 200 || config.failTimes <= 0) return false
+  config.failTimes -= 1
+  return true
+}
 
 // Instala el fetch falso y devuelve un controlador para configurarlo e
 // inspeccionar lo que se le pidió. Cada test puede cambiar sus campos.
@@ -117,11 +153,16 @@ export function installFakeNetwork() {
       candidates: [],
       // id del álbum que Claude elige en el paso 2.
       pick: null,
+      // Liner notes que devuelve en el paso 2 (null = LINER_NOTES). Sirve
+      // para probar respuestas incompletas o con campos de más.
+      notes: null,
       // Si es true, Claude rechaza la solicitud (stop_reason "refusal").
       refuse: false,
       // Si es un número, la API de Anthropic responde con ese error HTTP
       // (usar códigos que el SDK no reintenta, como 400).
       httpError: null,
+      // Si es true, la API de Anthropic nunca responde (ver hangUntilAborted).
+      hang: false,
       // Cuerpos de los pedidos a /v1/messages, en orden.
       requests: [],
     },
@@ -132,9 +173,21 @@ export function installFakeNetwork() {
       status: 200,
       // Si es true, las búsquedas fallan como si no hubiera red.
       unreachable: false,
+      // Si es true, las búsquedas nunca responden (ver hangUntilAborted).
+      hang: false,
+      // Código de estado para la búsqueda de UN artista (pisa a `status`).
+      // Ej.: { 'Vashti Bunyan': 500 }.
+      statusByArtist: {},
+      // Header Retry-After de las respuestas con error (null = sin header).
+      retryAfter: null,
+      // Cuántas búsquedas fallan con `status` antes de responder bien.
+      failTimes: Infinity,
       // Lo mismo para GET /v1/me (quién es el dueño del token).
       meStatus: 200,
+      meRetryAfter: null,
+      meFailTimes: Infinity,
       meUnreachable: false,
+      meHang: false,
       // Artistas buscados, en orden.
       searches: [],
     },
@@ -151,6 +204,12 @@ export function installFakeNetwork() {
       searches: [],
       // Código de estado de las búsquedas (200 = normal).
       status: 200,
+      // Si es true, Spotify nunca responde, ni al token ni a las búsquedas.
+      hang: false,
+      // Header Retry-After de las búsquedas con error (null = sin header).
+      retryAfter: null,
+      // Cuántas búsquedas fallan con `status` antes de responder bien.
+      failTimes: Infinity,
     },
     supabase: {
       // La tabla `generaciones`: { id, usuario, resultado }. Todas cuentan
@@ -165,6 +224,8 @@ export function installFakeNetwork() {
       // Si es true, Supabase responde a todo menos a las claves públicas
       // (JWKS): el login se puede verificar pero la base no anda.
       dbUnreachable: false,
+      // Pedidos a GET /auth/v1/user (verificación del token en el server).
+      userChecks: 0,
     },
   }
 
@@ -174,6 +235,7 @@ export function installFakeNetwork() {
     if (url.hostname === 'api.anthropic.com') {
       const body = JSON.parse(init.body)
       network.claude.requests.push(body)
+      if (network.claude.hang) return hangUntilAborted(init)
       if (network.claude.httpError) {
         return json(
           {
@@ -192,7 +254,7 @@ export function installFakeNetwork() {
       const isCandidates = system.includes('"artists"')
       const answer = isCandidates
         ? { artists: network.claude.candidates }
-        : { albumId: network.claude.pick, ...LINER_NOTES }
+        : { albumId: network.claude.pick, ...(network.claude.notes ?? LINER_NOTES) }
       return json({
         id: `msg_${network.claude.requests.length}`,
         type: 'message',
@@ -209,8 +271,16 @@ export function installFakeNetwork() {
 
     if (url.hostname === 'api.spotify.com' && url.pathname === '/v1/me') {
       if (network.spotify.meUnreachable) throw new TypeError('fetch failed')
-      if (network.spotify.meStatus !== 200) {
-        return json({ error: { status: network.spotify.meStatus } }, network.spotify.meStatus)
+      if (network.spotify.meHang) return hangUntilAborted(init)
+      const me = { failTimes: network.spotify.meFailTimes }
+      const meFails = shouldFail(me, network.spotify.meStatus)
+      network.spotify.meFailTimes = me.failTimes
+      if (meFails) {
+        return json(
+          { error: { status: network.spotify.meStatus } },
+          network.spotify.meStatus,
+          network.spotify.meRetryAfter,
+        )
       }
       const token = new Headers(init.headers).get('authorization') ?? ''
       const userId = /^Bearer token:(.+)$/.exec(token)?.[1]
@@ -227,6 +297,7 @@ export function installFakeNetwork() {
         .toString()
         .split(':')
       network.spotifyApp.tokenRequests.push({ clientId, clientSecret })
+      if (network.spotifyApp.hang) return hangUntilAborted(init)
       const grant = new URLSearchParams(String(init.body)).get('grant_type')
       if (network.spotifyApp.tokenStatus !== 200 || grant !== 'client_credentials') {
         return json({ error: 'invalid_client' }, network.spotifyApp.tokenStatus)
@@ -243,8 +314,13 @@ export function installFakeNetwork() {
         type,
         limit: Number(url.searchParams.get('limit')),
       })
-      if (network.spotifyApp.status !== 200) {
-        return json({ error: { status: network.spotifyApp.status } }, network.spotifyApp.status)
+      if (network.spotifyApp.hang) return hangUntilAborted(init)
+      if (shouldFail(network.spotifyApp, network.spotifyApp.status)) {
+        return json(
+          { error: { status: network.spotifyApp.status } },
+          network.spotifyApp.status,
+          network.spotifyApp.retryAfter,
+        )
       }
       return json({ [`${type}s`]: { items: network.spotifyApp.results[type] ?? [] } })
     }
@@ -253,8 +329,15 @@ export function installFakeNetwork() {
       if (network.spotify.unreachable) throw new TypeError('fetch failed')
       const artist = /artist:"(.*)"/.exec(url.searchParams.get('q'))?.[1]
       network.spotify.searches.push(artist)
-      if (network.spotify.status !== 200) {
-        return json({ error: { status: network.spotify.status } }, network.spotify.status)
+      if (network.spotify.hang) return hangUntilAborted(init)
+      const artistStatus = network.spotify.statusByArtist[artist]
+      if (artistStatus) return json({ error: { status: artistStatus } }, artistStatus)
+      if (shouldFail(network.spotify, network.spotify.status)) {
+        return json(
+          { error: { status: network.spotify.status } },
+          network.spotify.status,
+          network.spotify.retryAfter,
+        )
       }
       return json({ albums: { items: network.spotify.catalog[artist] ?? [] } })
     }
@@ -264,6 +347,14 @@ export function installFakeNetwork() {
 
       if (url.pathname === '/auth/v1/.well-known/jwks.json') {
         return json({ keys: [linerJwk] })
+      }
+
+      // GET /auth/v1/user: supabase-js lo usa si no puede verificar la firma
+      // con las claves públicas (token sin kid o con una clave desconocida).
+      // El Supabase falso no reconoce ninguno de esos tokens.
+      if (url.pathname === '/auth/v1/user') {
+        network.supabase.userChecks += 1
+        return json({ code: 403, error_code: 'bad_jwt', msg: 'invalid JWT' }, 403)
       }
 
       if (network.supabase.dbUnreachable) throw new TypeError('fetch failed')
