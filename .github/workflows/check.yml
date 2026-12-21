@@ -16,6 +16,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Historia completa: el chequeo de migraciones compara con la rama base.
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -27,3 +30,19 @@ jobs:
         run: npm test
       - name: Lint
         run: npm run lint
+      - name: Migraciones en orden respecto de la rama base
+        run: node scripts/check-migrations.mjs origin/${{ github.base_ref || 'main' }}
+      - name: Fotos y variables del navegador
+        run: npm run prebuild
+        env:
+          # Valores de mentira: el chequeo solo exige que existan y no sean secretos.
+          VITE_SPOTIFY_CLIENT_ID: ci
+          VITE_SUPABASE_URL: https://ci.supabase.co
+          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_ci
+      - name: Build
+        # Sin npm run build: los tipos ya los chequea el paso Tipos (tsc -b).
+        run: npx vite build
+        env:
+          VITE_SPOTIFY_CLIENT_ID: ci
+          VITE_SUPABASE_URL: https://ci.supabase.co
+          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_ci
