@@ -17,6 +17,9 @@ export type SpotifyAuthErrorKind =
   | 'token-exchange'
   // El usuario tocó "Cancel" en Spotify (?error=access_denied).
   | 'denied'
+  // La conexión con Spotify venció y no se pudo renovar con el
+  // refresh_token (revocado, o se conectó antes de que lo guardáramos).
+  | 'expired'
   | 'unknown'
 
 // Error con un motivo distinguible. Usamos campos comunes (no "parameter

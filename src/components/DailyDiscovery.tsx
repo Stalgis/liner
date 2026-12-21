@@ -1,16 +1,25 @@
 import { useEffect, useState } from 'react'
 import {
   addToHistory,
+  authErrorKind,
   catalogNumber,
   dayHeading,
   fetchTaste,
-  getToken,
   loadDaily,
   loadHistory,
   localDate,
+  login,
   saveDaily,
+  withSpotifyToken,
 } from '../lib'
 import { supabase } from '../lib/supabase'
+import {
+  DailyLoadError,
+  backendErrorOf,
+  dailyErrorMessage,
+  fetchOrNetwork,
+  readJsonSafely,
+} from '../lib/dailyError'
 import type { DailyPick } from '../types'
 import { DiscoveryView } from './DiscoveryView'
 
@@ -30,6 +39,9 @@ function DailyDiscovery({ userId }: DailyDiscoveryProps) {
   )
   const [loading, setLoading] = useState(() => pick === null)
   const [error, setError] = useState<string | null>(null)
+  // true cuando la conexión con Spotify venció y no se pudo renovar: ahí
+  // Reintentar no sirve, hay que pasar de nuevo por Spotify.
+  const [needsReconnect, setNeedsReconnect] = useState(false)
   // Un contador para poder reintentar (cambia → re-corre el efecto).
   const [attempt, setAttempt] = useState(0)
   // La fecha de la página: la misma que usa la carga.
@@ -55,22 +67,29 @@ function DailyDiscovery({ userId }: DailyDiscoveryProps) {
       setPick(null)
       setLoading(true)
       setError(null)
+      setNeedsReconnect(false)
 
       try {
-        const token = getToken()
-        if (!token) throw new Error('Tu sesión expiró, volvé a entrar.')
         // La sesión de Liner: el backend saca de ahí quién sos.
         const { data: auth } = await supabase.auth.getSession()
         if (!auth.session) throw new Error('Tu sesión de Liner expiró. Volvé a entrar.')
 
-        const taste = await fetchTaste(token)
+        // withSpotifyToken nos da un token vigente (renovándolo si pasó la
+        // hora) y, si Spotify igual dice 401, renueva una vez y repite.
+        // Nos quedamos con el token que funcionó para mandárselo al backend.
+        const { token, taste } = await withSpotifyToken(async (token) => ({
+          token,
+          taste: await fetchTaste(token),
+        }))
         if (taste.topArtists.length === 0 && taste.topTracks.length === 0) {
           throw new Error(
             'Esta cuenta no tiene suficiente historial de escucha en Spotify. Escuchá algo de música y volvé, o probá con otra cuenta.',
           )
         }
 
-        const res = await fetch('/api/daily', {
+        // fetchOrNetwork: si no llega respuesta, tira NetworkError y el aviso
+        // dice "revisá tu conexión" (un bug nuestro no se confunde con eso).
+        const res = await fetchOrNetwork('/api/daily', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -88,22 +107,40 @@ function DailyDiscovery({ userId }: DailyDiscoveryProps) {
             ...taste,
           }),
         })
+        // readJsonSafely no rompe si el cuerpo no es JSON (por ejemplo, la
+        // página HTML que devuelve Vercel en un 504): devuelve undefined.
+        const data = (await readJsonSafely(res)) as
+          | { daily?: DailyPick; remember?: unknown; error?: unknown }
+          | undefined
         if (!res.ok) {
-          const data = await res.json().catch(() => ({}))
           // En un 422 el backend avisa qué artistas no tenían discos, para
           // que al reintentar no los vuelva a proponer.
-          addToHistory(userId, data.remember)
-          throw new Error(data.error ?? `Error ${res.status}`)
+          addToHistory(userId, data?.remember)
+          throw new DailyLoadError({
+            kind: 'http',
+            status: res.status,
+            backendError: backendErrorOf(data),
+          })
         }
-        const data = await res.json()
+        // Un 200 sin disco adentro tampoco sirve: no lo guardamos.
+        if (!data?.daily) throw new DailyLoadError({ kind: 'invalid-response' })
         saveDaily(userId, date, data.daily)
         addToHistory(userId, data.remember)
         if (!cancelled) setPick(data.daily)
       } catch (err) {
         // Log visible en la consola del navegador para diagnosticar.
         console.error('[DailyDiscovery]', err)
-        if (!cancelled)
-          setError(err instanceof Error ? err.message : 'Error desconocido')
+        if (cancelled) return
+        if (authErrorKind(err) === 'expired') {
+          setNeedsReconnect(true)
+          setError(
+            'Tu conexión con Spotify venció. Volvé a conectarla para seguir.',
+          )
+        } else {
+          // Nunca un "Error 504" pelado ni un SyntaxError: siempre un texto
+          // pensado para el usuario (ver dailyError.ts).
+          setError(dailyErrorMessage(err))
+        }
       } finally {
         if (!cancelled) setLoading(false)
       }
@@ -122,7 +159,21 @@ function DailyDiscovery({ userId }: DailyDiscoveryProps) {
       net={loading ? 'pending' : error ? 'error' : pick ? 'ready' : 'pending'}
       pick={pick}
       error={error}
-      onRetry={() => setAttempt((a) => a + 1)}
+      retryLabel={needsReconnect ? 'Reconectar Spotify' : undefined}
+      // Si la conexión venció, el botón lleva a Spotify (login) en vez de
+      // repetir un pedido que va a fallar igual.
+      onRetry={
+        needsReconnect
+          ? () => {
+              login().catch((err) => {
+                console.error('[DailyDiscovery] login', err)
+                setError(
+                  'No pudimos abrir Spotify. Revisá tu conexión y probá de nuevo.',
+                )
+              })
+            }
+          : () => setAttempt((a) => a + 1)
+      }
     />
   )
 }

@@ -1,8 +1,20 @@
 import type { SpotifyUser, Track } from '../types'
 import { SpotifyAuthError, classifyHttpFailure } from './spotifyAuthError'
+import { fetchOrNetwork } from './dailyError'
+import {
+  SPOTIFY_STORAGE_KEYS,
+  SpotifyApiError,
+  decideToken,
+  parseTokenResponse,
+  refreshFailureIsFinal,
+  refreshRequestBody,
+  shouldRetryAfterRefresh,
+  type TokenSet,
+} from './spotifyToken'
 
 // Así quien importa desde lib también tiene la clase y los clasificadores.
 export * from './spotifyAuthError'
+export * from './spotifyToken'
 
 // --- Configuración ---
 // El Client ID sale de tu app en https://developer.spotify.com/dashboard
@@ -21,9 +33,10 @@ const SCOPES = ['user-read-private', 'user-read-email', 'user-top-read']
 const AUTH_ENDPOINT = 'https://accounts.spotify.com/authorize'
 const TOKEN_ENDPOINT = 'https://accounts.spotify.com/api/token'
 
-const VERIFIER_KEY = 'spotify_code_verifier'
-const TOKEN_KEY = 'spotify_access_token'
-const EXPIRES_KEY = 'spotify_token_expires_at'
+const VERIFIER_KEY = SPOTIFY_STORAGE_KEYS.verifier
+const TOKEN_KEY = SPOTIFY_STORAGE_KEYS.accessToken
+const EXPIRES_KEY = SPOTIFY_STORAGE_KEYS.expiresAt
+const REFRESH_KEY = SPOTIFY_STORAGE_KEYS.refreshToken
 
 /* ---------- Helpers PKCE ----------
    PKCE = generamos un "verifier" secreto al azar y enviamos su hash
@@ -51,25 +64,132 @@ async function sha256Base64Url(input: string): Promise<string> {
 
 /* ---------- Manejo del token en localStorage ---------- */
 
-export function getToken(): string | null {
-  const token = localStorage.getItem(TOKEN_KEY)
-  const expiresAt = Number(localStorage.getItem(EXPIRES_KEY) ?? 0)
-  // Si no hay token o ya venció, lo tratamos como deslogueado.
-  if (!token || Date.now() > expiresAt) {
-    clearToken()
-    return null
+function readStoredToken() {
+  return {
+    accessToken: localStorage.getItem(TOKEN_KEY),
+    expiresAt: Number(localStorage.getItem(EXPIRES_KEY) ?? 0),
+    refreshToken: localStorage.getItem(REFRESH_KEY),
   }
-  return token
 }
 
-function saveToken(token: string, expiresInSeconds: number): void {
-  localStorage.setItem(TOKEN_KEY, token)
-  localStorage.setItem(EXPIRES_KEY, String(Date.now() + expiresInSeconds * 1000))
+// Devuelve el access token solo si sigue vigente; si no, null. Es sincrónica
+// y no renueva: para pedirle algo a Spotify conviene getValidToken(), que
+// renueva sola cuando hace falta.
+export function getToken(): string | null {
+  const stored = readStoredToken()
+  if (decideToken(stored, Date.now(), 0) === 'valid') return stored.accessToken
+  // Vencido: borramos solo el access token. El refresh_token se queda, porque
+  // con él se puede pedir uno nuevo sin pasar otra vez por el login.
+  localStorage.removeItem(TOKEN_KEY)
+  localStorage.removeItem(EXPIRES_KEY)
+  return null
 }
 
+function saveToken(set: TokenSet): void {
+  localStorage.setItem(TOKEN_KEY, set.accessToken)
+  localStorage.setItem(EXPIRES_KEY, String(set.expiresAt))
+  if (set.refreshToken) localStorage.setItem(REFRESH_KEY, set.refreshToken)
+}
+
+// ¿Quedó algo de una conexión anterior en este navegador? Sirve para
+// distinguir "nunca conectó" de "conectó pero venció y no se pudo renovar".
+export function hasStoredConnection(): boolean {
+  const stored = readStoredToken()
+  return stored.accessToken !== null || stored.refreshToken !== null
+}
+
+// Desconectar Spotify en este navegador: se va todo, también el refresh_token.
 export function clearToken(): void {
   localStorage.removeItem(TOKEN_KEY)
   localStorage.removeItem(EXPIRES_KEY)
+  localStorage.removeItem(REFRESH_KEY)
+}
+
+// Si dos partes de la app piden renovar a la vez, comparten el mismo pedido:
+// así no gastamos (ni invalidamos) el refresh_token dos veces.
+let refreshing: Promise<string | null> | null = null
+
+// Pide un access token nuevo con el refresh_token. Devuelve null si el
+// refresh_token ya no sirve (hay que reconectar); si el problema es pasajero
+// (sin internet, Spotify caído) tira el error y no borra nada.
+async function refreshAccessToken(
+  refreshToken: string,
+): Promise<string | null> {
+  if (!CLIENT_ID) return null
+  // Sin red tira NetworkError: es pasajero, no se borra el refresh_token.
+  const res = await fetchOrNetwork(TOKEN_ENDPOINT, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: refreshRequestBody(CLIENT_ID, refreshToken),
+  })
+  if (!res.ok) {
+    if (refreshFailureIsFinal(res.status)) {
+      clearToken()
+      return null
+    }
+    throw new SpotifyApiError(
+      `No se pudo renovar el token: ${res.status}`,
+      res.status,
+    )
+  }
+  const set = parseTokenResponse(await res.json(), Date.now(), refreshToken)
+  if (!set) {
+    clearToken()
+    return null
+  }
+  saveToken(set)
+  return set.accessToken
+}
+
+// El token listo para usar: el guardado si sigue vigente, o uno renovado si
+// venció o está por vencer. null = no hay forma sin reconectar Spotify.
+// force: renovar aunque parezca vigente (por ejemplo, después de un 401).
+export async function getValidToken(
+  options: { force?: boolean } = {},
+): Promise<string | null> {
+  const stored = readStoredToken()
+  const decision = decideToken(stored, Date.now())
+  if (decision === 'valid' && !options.force) return stored.accessToken
+  // Sin refresh_token no hay cómo renovar: toca reconectar.
+  if (!stored.refreshToken) return null
+
+  if (!refreshing) {
+    refreshing = refreshAccessToken(stored.refreshToken).finally(() => {
+      refreshing = null
+    })
+  }
+  return refreshing
+}
+
+// Corre un pedido a Spotify con un token vigente. Si Spotify contesta 401
+// (token vencido o revocado), renueva una sola vez y repite. Si no se puede
+// renovar, tira SpotifyAuthError('expired') para que la pantalla ofrezca
+// reconectar en vez de un Reintentar que nunca va a funcionar.
+export async function withSpotifyToken<T>(
+  run: (token: string) => Promise<T>,
+): Promise<T> {
+  const expired = () =>
+    new SpotifyAuthError('expired', 'La conexión con Spotify venció')
+
+  const token = await getValidToken()
+  if (!token) throw expired()
+  try {
+    return await run(token)
+  } catch (err) {
+    if (!shouldRetryAfterRefresh(err, false)) throw err
+    const renewed = await getValidToken({ force: true })
+    if (!renewed) throw expired()
+    try {
+      return await run(renewed)
+    } catch (retryErr) {
+      // Un 401 con el token recién renovado: la conexión no sirve más.
+      if (retryErr instanceof SpotifyApiError && retryErr.status === 401) {
+        clearToken()
+        throw expired()
+      }
+      throw retryErr
+    }
+  }
 }
 
 /* ---------- Flujo OAuth ---------- */
@@ -140,8 +260,16 @@ export async function handleRedirectCallback(code: string): Promise<void> {
     )
   }
 
-  const data = await res.json()
-  saveToken(data.access_token, data.expires_in)
+  // Guardamos también el refresh_token: sin él, a la hora el usuario
+  // tendría que volver a conectar Spotify.
+  const set = parseTokenResponse(await res.json(), Date.now())
+  if (!set) {
+    throw new SpotifyAuthError(
+      'token-exchange',
+      'Spotify respondió el canje sin access_token',
+    )
+  }
+  saveToken(set)
   localStorage.removeItem(VERIFIER_KEY)
 }
 
@@ -168,20 +296,28 @@ export async function fetchTaste(token: string): Promise<{
   genres: string[]
 }> {
   const headers = { Authorization: `Bearer ${token}` }
+  // fetchOrNetwork: sin respuesta → NetworkError (aviso de "sin conexión").
   const [artistsRes, tracksRes] = await Promise.all([
-    fetch(
+    fetchOrNetwork(
       'https://api.spotify.com/v1/me/top/artists?limit=15&time_range=medium_term',
       { headers },
     ),
-    fetch(
+    fetchOrNetwork(
       'https://api.spotify.com/v1/me/top/tracks?limit=15&time_range=medium_term',
       { headers },
     ),
   ])
+  // Con el status adentro, withSpotifyToken puede renovar ante un 401.
   if (!artistsRes.ok)
-    throw new Error(`No se pudieron leer tus artistas: ${artistsRes.status}`)
+    throw new SpotifyApiError(
+      `No se pudieron leer tus artistas: ${artistsRes.status}`,
+      artistsRes.status,
+    )
   if (!tracksRes.ok)
-    throw new Error(`No se pudieron leer tus canciones: ${tracksRes.status}`)
+    throw new SpotifyApiError(
+      `No se pudieron leer tus canciones: ${tracksRes.status}`,
+      tracksRes.status,
+    )
 
   const artists = await artistsRes.json()
   const tracks = await tracksRes.json()
@@ -216,7 +352,12 @@ export async function fetchAlbumTracks(
     `https://api.spotify.com/v1/albums/${albumId}/tracks?limit=50`,
     { headers: { Authorization: `Bearer ${token}` }, signal },
   )
-  if (!res.ok) throw new Error(`No se pudo leer la lista de canciones: ${res.status}`)
+  // Con el status adentro, withSpotifyToken puede renovar ante un 401.
+  if (!res.ok)
+    throw new SpotifyApiError(
+      `No se pudo leer la lista de canciones: ${res.status}`,
+      res.status,
+    )
   const data = await res.json()
   return (data.items ?? []).map(
     (t: {
