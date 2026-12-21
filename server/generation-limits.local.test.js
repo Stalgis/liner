@@ -22,7 +22,7 @@ console.warn = () => {}
 const { generateDaily } = await import('./daily-core.js')
 console.log = () => {}
 
-test('sin la clave secreta de Supabase en local, el tope de 5 Generaciones por usuario se cuenta en memoria', async () => {
+test('sin la clave secreta de Supabase en local, el tope de 2 Generaciones por usuario se cuenta en memoria', async () => {
   network.claude.candidates = ['Artista Fantasma']
   network.spotify.catalog = {}
   const request = {
@@ -31,12 +31,12 @@ test('sin la clave secreta de Supabase en local, el tope de 5 Generaciones por u
   }
 
   const statuses = []
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 3; i++) {
     statuses.push((await generateDaily(request, {
       linerToken: await linerTokenFor('local-user'),
       spotifyToken: tokenFor('local-user'),
     })).status)
   }
 
-  assert.deepEqual(statuses, [422, 422, 422, 422, 422, 429])
+  assert.deepEqual(statuses, [422, 422, 429])
 })
