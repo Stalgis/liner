@@ -88,7 +88,7 @@ function Home({ session, spotify, onSignOut }: HomeProps) {
           // que salga de los Gustos es el paso siguiente de #7.
           <DailyDiscovery key={session.user.id} userId={session.user.id} />
         ) : (
-          <ConnectSpotify />
+          <ConnectSpotify authError={spotify.authError} />
         )}
       </main>
     </Counter>

@@ -1,4 +1,8 @@
 import type { SpotifyUser, Track } from '../types'
+import { SpotifyAuthError, classifyHttpFailure } from './spotifyAuthError'
+
+// Así quien importa desde lib también tiene la clase y los clasificadores.
+export * from './spotifyAuthError'
 
 // --- Configuración ---
 // El Client ID sale de tu app en https://developer.spotify.com/dashboard
@@ -108,7 +112,12 @@ export async function switchAccount(): Promise<void> {
 // Paso 2: al volver con ?code=..., lo canjeamos por un access token.
 export async function handleRedirectCallback(code: string): Promise<void> {
   const verifier = localStorage.getItem(VERIFIER_KEY)
-  if (!verifier) throw new Error('Falta el code_verifier en localStorage')
+  if (!verifier) {
+    throw new SpotifyAuthError(
+      'missing-verifier',
+      'Falta el code_verifier en localStorage',
+    )
+  }
 
   const params = new URLSearchParams({
     client_id: CLIENT_ID,
@@ -123,7 +132,13 @@ export async function handleRedirectCallback(code: string): Promise<void> {
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: params,
   })
-  if (!res.ok) throw new Error(`Canje de token falló: ${res.status}`)
+  if (!res.ok) {
+    throw new SpotifyAuthError(
+      classifyHttpFailure('token', res.status),
+      `Canje de token falló: ${res.status}`,
+      res.status,
+    )
+  }
 
   const data = await res.json()
   saveToken(data.access_token, data.expires_in)
@@ -135,7 +150,13 @@ export async function fetchProfile(token: string): Promise<SpotifyUser> {
   const res = await fetch('https://api.spotify.com/v1/me', {
     headers: { Authorization: `Bearer ${token}` },
   })
-  if (!res.ok) throw new Error(`No se pudo leer el perfil: ${res.status}`)
+  if (!res.ok) {
+    throw new SpotifyAuthError(
+      classifyHttpFailure('profile', res.status),
+      `No se pudo leer el perfil: ${res.status}`,
+      res.status,
+    )
+  }
   return res.json()
 }
 
