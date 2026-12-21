@@ -19,7 +19,9 @@ process.env.ANTHROPIC_API_KEY = 'test-key'
 process.env.SUPABASE_URL = FAKE_SUPABASE_URL
 process.env.SUPABASE_SECRET_KEY = 'sb_secret_test'
 const network = installFakeNetwork()
-const { generateDaily } = await import('./daily-core.js')
+const { generateDaily, timeouts } = await import('./daily-core.js')
+// Los tiempos de verdad, para restaurarlos después de cada test.
+const REAL_TIMEOUTS = { ...timeouts }
 
 // Los logs del flujo ([daily], [claude]) no aportan nada en los tests.
 console.log = () => {}
@@ -35,10 +37,20 @@ const TOMORROW = dayFromToday(1)
 beforeEach(() => {
   network.claude.refuse = false
   network.claude.httpError = null
+  network.claude.hang = false
+  network.claude.notes = null
   network.spotify.status = 200
   network.spotify.unreachable = false
+  network.spotify.hang = false
+  network.spotify.retryAfter = null
+  network.spotify.failTimes = Infinity
+  network.spotify.statusByArtist = {}
+  network.spotify.meRetryAfter = null
+  network.spotify.meFailTimes = Infinity
   network.spotify.meStatus = 200
   network.spotify.meUnreachable = false
+  network.spotify.meHang = false
+  Object.assign(timeouts, REAL_TIMEOUTS)
   // Cada test arranca con el contador de Generaciones del día en cero.
   network.supabase.rows = []
   network.supabase.rpcCalls = []
@@ -261,9 +273,9 @@ test('si la sesión de Spotify venció, es un 401 y no se pagan Liner notes', as
   assert.equal(claudeCalls, 1, 'solo la de candidatos')
 })
 
-test('si Spotify no responde (429 o sin red), es un 502 y no se pagan Liner notes', async () => {
+test('si Spotify no responde (500 o sin red), es un 502 y no se pagan Liner notes', async () => {
   for (const [userId, breakSpotify] of [
-    ['spotify-429', () => { network.spotify.status = 429 }],
+    ['spotify-500', () => { network.spotify.status = 500 }],
     ['spotify-down', () => { network.spotify.unreachable = true }],
   ]) {
     useVashti()
@@ -308,14 +320,18 @@ test('sin token de Spotify es un 401 antes de llamar a Claude', async () => {
   assert.equal(claudeCalls, 0)
 })
 
-test('si Claude rechaza la solicitud, es un 422', async () => {
+test('si Claude rechaza la solicitud, es un 422 con un mensaje de producto', async (t) => {
   useVashti()
   network.claude.refuse = true
+  t.mock.method(console, 'error', () => {})
 
   const { status, body } = await askDaily('refusal')
 
   assert.equal(status, 422)
-  assert.equal(body.error, 'Claude rechazó la solicitud.')
+  assert.equal(
+    body.error,
+    'Hoy no pudimos armar tu descubrimiento con estos gustos. Probá de nuevo o sumá otros.',
+  )
 })
 
 test('las dos llamadas a Claude usan Opus 4.8 con effort low', async () => {
@@ -348,9 +364,9 @@ test('un token de Spotify inventado es un 401 sin llamar a Claude', async () => 
   assert.equal(claudeCalls, 0)
 })
 
-test('si no se puede confirmar el token con Spotify (429 o sin red), es un 502 sin llamar a Claude', async () => {
+test('si no se puede confirmar el token con Spotify (500 o sin red), es un 502 sin llamar a Claude', async () => {
   for (const [userId, breakMe] of [
-    ['me-429', () => { network.spotify.meStatus = 429 }],
+    ['me-500', () => { network.spotify.meStatus = 500 }],
     ['me-down', () => { network.spotify.meUnreachable = true }],
   ]) {
     useVashti()
@@ -704,4 +720,321 @@ test('si la Discoteca no responde, es un 503 sin llamar a Claude', async (t) => 
 
   assert.equal(status, 503)
   assert.equal(claudeCalls, 0)
+})
+
+// --- Generación robusta: nada queda colgado hasta que Vercel corte ---------
+// Vercel corta la función a los 60 s y, si corta él, la Generación queda
+// "en_curso" para siempre (y le gasta el cupo al usuario). Estos tests
+// achican los tiempos para no esperar de verdad.
+
+test('si Claude no responde, la Generación se corta sola: 504 y queda anotada como error', { timeout: 5_000 }, async (t) => {
+  useVashti()
+  network.claude.hang = true
+  timeouts.generationMs = 100
+  t.mock.method(console, 'error', () => {})
+
+  const { status, body } = await askDaily('claude-hangs')
+
+  assert.equal(status, 504)
+  assert.equal(body.error, 'Tardamos demasiado en armar tu descubrimiento. Probá de nuevo.')
+  assert.deepEqual(
+    network.supabase.rows.map(({ usuario, resultado }) => ({ usuario, resultado })),
+    [{ usuario: 'claude-hangs', resultado: 'error' }],
+  )
+})
+
+test('si una búsqueda en Spotify no responde, se corta a los pocos segundos y no se pagan Liner notes', { timeout: 5_000 }, async (t) => {
+  useVashti()
+  network.spotify.hang = true
+  timeouts.spotifyMs = 50
+  t.mock.method(console, 'error', () => {})
+
+  const { status, body, claudeCalls } = await countClaudeCalls(() => askDaily('spotify-hangs'))
+
+  assert.equal(status, 502)
+  assert.equal(body.error, 'No pudimos consultar Spotify, probá de nuevo.')
+  assert.equal(claudeCalls, 1, 'solo la de candidatos')
+  assert.equal(network.supabase.rows[0].resultado, 'error')
+})
+
+test('si Spotify no responde al confirmar el token, es un 502 sin llamar a Claude', { timeout: 5_000 }, async (t) => {
+  useVashti()
+  network.spotify.meHang = true
+  timeouts.spotifyMs = 50
+  t.mock.method(console, 'error', () => {})
+
+  const { status, claudeCalls } = await countClaudeCalls(() => askDaily('me-hangs'))
+
+  assert.equal(status, 502)
+  assert.equal(claudeCalls, 0)
+})
+
+test('un error pasajero de Claude (529) se reintenta UNA sola vez', { timeout: 10_000 }, async (t) => {
+  useVashti()
+  network.claude.httpError = 529
+  t.mock.method(console, 'error', () => {})
+
+  const { status, claudeCalls } = await countClaudeCalls(() => askDaily('claude-529'))
+
+  assert.equal(status, 500)
+  assert.equal(claudeCalls, 2, 'el pedido original y un reintento')
+  assert.equal(network.supabase.rows[0].resultado, 'error')
+})
+
+// --- 429 de Spotify: Retry-After ---------------------------------------------
+
+const RATE_LIMITED = 'Spotify nos pidió que esperemos un poco. Probá de nuevo en unos minutos.'
+
+test('un 429 de Spotify con Retry-After corto se espera y se reintenta una vez', async (t) => {
+  useVashti()
+  network.spotify.status = 429
+  network.spotify.retryAfter = '0'
+  network.spotify.failTimes = 1
+  t.mock.method(console, 'warn', () => {})
+  const searchesBefore = network.spotify.searches.length
+
+  const { status } = await askDaily('spotify-429-retry')
+
+  assert.equal(status, 200)
+  assert.equal(network.spotify.searches.length - searchesBefore, 2, 'la búsqueda y su reintento')
+})
+
+test('un 429 de Spotify con Retry-After largo no se espera: 503 con un mensaje claro', async (t) => {
+  useVashti()
+  network.spotify.status = 429
+  network.spotify.retryAfter = '30'
+  t.mock.method(console, 'error', () => {})
+  const searchesBefore = network.spotify.searches.length
+
+  const { status, body, claudeCalls } = await countClaudeCalls(() => askDaily('spotify-429-long'))
+
+  assert.equal(status, 503)
+  assert.equal(body.error, RATE_LIMITED)
+  assert.equal(network.spotify.searches.length - searchesBefore, 1, 'sin reintento')
+  assert.equal(claudeCalls, 1, 'solo la de candidatos')
+})
+
+test('si el reintento también da 429, se rinde con el mensaje de Spotify saturado', async (t) => {
+  useVashti()
+  network.spotify.status = 429
+  network.spotify.retryAfter = '0'
+  t.mock.method(console, 'warn', () => {})
+  const searchesBefore = network.spotify.searches.length
+
+  const { status, body } = await askDaily('spotify-429-twice')
+
+  assert.equal(status, 503)
+  assert.equal(body.error, RATE_LIMITED)
+  assert.equal(network.spotify.searches.length - searchesBefore, 2)
+})
+
+test('un 429 al confirmar el token con Spotify da el mensaje de Spotify saturado, sin llamar a Claude', async (t) => {
+  useVashti()
+  network.spotify.meStatus = 429
+  network.spotify.meRetryAfter = '30'
+  t.mock.method(console, 'error', () => {})
+
+  const { status, body, claudeCalls } = await countClaudeCalls(() => askDaily('me-429'))
+
+  assert.equal(status, 503)
+  assert.equal(body.error, RATE_LIMITED)
+  assert.equal(claudeCalls, 0)
+})
+
+test('un 429 al confirmar el token con Retry-After corto se reintenta y sigue', async (t) => {
+  useVashti()
+  network.spotify.meStatus = 429
+  network.spotify.meRetryAfter = '0'
+  network.spotify.meFailTimes = 1
+  t.mock.method(console, 'warn', () => {})
+
+  const { status } = await askDaily('me-429-retry')
+
+  assert.equal(status, 200)
+})
+
+// --- Candidatos de Claude: validados y acotados -----------------------------
+
+// Lookaftering de Vashti y un disco de Linda Perhacs, cada uno de un candidato.
+function useTwoCandidates() {
+  network.claude.candidates = ['Vashti Bunyan', 'Linda Perhacs']
+  network.claude.pick = 'parallelograms'
+  network.spotify.catalog = {
+    ...VASHTI,
+    'Linda Perhacs': [
+      spotifyAlbum({ id: 'parallelograms', name: 'Parallelograms', artists: ['Linda Perhacs'] }),
+    ],
+  }
+}
+
+test('los candidatos raros de Claude se limpian: solo textos, sin repetir y a lo sumo 4', async () => {
+  network.claude.candidates = [
+    42, null, { name: 'x' }, '   ', 'Vashti Bunyan', 'Vashti Bunyan', 'B', 'C', 'D', 'E', 'F',
+  ]
+  network.claude.pick = 'diamond'
+  network.spotify.catalog = VASHTI
+  const searchesBefore = network.spotify.searches.length
+
+  const { status } = await askDaily('weird-candidates')
+
+  assert.equal(status, 200)
+  assert.deepEqual(network.spotify.searches.slice(searchesBefore), ['Vashti Bunyan', 'B', 'C', 'D'])
+})
+
+test('si Claude no devuelve ningún candidato que sea texto, es un 502 sin buscar en Spotify', async () => {
+  network.claude.candidates = [42, null, ['Vashti Bunyan']]
+  const searchesBefore = network.spotify.searches.length
+
+  const { status, claudeCalls } = await countClaudeCalls(() => askDaily('no-string-candidates'))
+
+  assert.equal(status, 502)
+  assert.equal(claudeCalls, 1)
+  assert.equal(network.spotify.searches.length, searchesBefore)
+})
+
+test('si la búsqueda de un candidato falla, se sigue con los que respondieron', async (t) => {
+  useTwoCandidates()
+  network.spotify.statusByArtist = { 'Vashti Bunyan': 500 }
+  t.mock.method(console, 'error', () => {})
+  t.mock.method(console, 'warn', () => {})
+
+  const { status, body } = await askDaily('one-candidate-fails')
+
+  assert.equal(status, 200)
+  assert.equal(body.daily.album, 'Parallelograms')
+  assert.deepEqual(listedIds(), ['parallelograms'])
+})
+
+test('si un candidato falla y el otro no tiene discos, remember trae solo al que se revisó', async (t) => {
+  network.claude.candidates = ['Vashti Bunyan', 'Artista Fantasma']
+  network.spotify.catalog = VASHTI
+  network.spotify.statusByArtist = { 'Vashti Bunyan': 500 }
+  t.mock.method(console, 'error', () => {})
+  t.mock.method(console, 'warn', () => {})
+
+  const { status, body } = await askDaily('one-fails-other-empty')
+
+  assert.equal(status, 422)
+  assert.deepEqual(body.remember, ['Artista Fantasma'])
+})
+
+// --- Liner notes de Claude: validadas antes de guardar y mostrar ------------
+
+test('Liner notes sin año, con año null o con un campo que no es texto: 502 y no se guarda nada', async (t) => {
+  t.mock.method(console, 'error', () => {})
+  const { year: _year, ...withoutYear } = LINER_NOTES
+  for (const [userId, notes] of [
+    ['notes-no-year', withoutYear],
+    ['notes-null-genre', { ...LINER_NOTES, genre: null }],
+    ['notes-empty-hook', { ...LINER_NOTES, hook: '   ' }],
+    ['notes-object-story', { ...LINER_NOTES, artistStory: { texto: 'x' } }],
+  ]) {
+    useVashti()
+    network.claude.notes = notes
+    network.supabase.discoteca = []
+
+    const { status, body } = await askDaily(userId)
+
+    assert.equal(status, 502, userId)
+    assert.equal(body.error, 'No pudimos escribir las Liner notes de tu disco. Probá de nuevo.', userId)
+    assert.equal(body.daily, undefined, userId)
+    assert.deepEqual(network.supabase.discoteca, [], userId)
+  }
+  // Cada una cuenta como Generación que terminó en error.
+  assert.ok(network.supabase.rows.every((r) => r.resultado === 'error'))
+})
+
+test('un año que llega como número se guarda y se muestra como texto', async () => {
+  useVashti()
+  network.claude.notes = { ...LINER_NOTES, year: 1970 }
+
+  const { status, body } = await askDaily('notes-numeric-year')
+
+  assert.equal(status, 200)
+  assert.equal(body.daily.year, '1970')
+  assert.equal(network.supabase.discoteca[0].anio, '1970')
+})
+
+test('las claves de más que mande Claude no llegan al navegador ni pisan los datos de Spotify', async () => {
+  useVashti()
+  network.claude.notes = {
+    ...LINER_NOTES,
+    coverUrl: 'https://malicioso.example/tapa.jpg',
+    album: 'Un título inventado',
+    script: '<script>alert(1)</script>',
+  }
+
+  const { status, body } = await askDaily('notes-extra-keys')
+
+  assert.equal(status, 200)
+  assert.deepEqual(Object.keys(body.daily).sort(), [
+    'album', 'albumMoment', 'artist', 'artistStory', 'coverUrl', 'genre',
+    'hook', 'listenFor', 'spotifyUrl', 'whyYou', 'worldContext', 'year',
+  ])
+  assert.equal(body.daily.coverUrl, 'https://img.example/diamond.jpg')
+  assert.equal(body.daily.album, 'Just Another Diamond Day')
+})
+
+// --- Mensajes de producto: nada interno llega al usuario --------------------
+
+test('cuando Claude falla, el usuario no ve palabras internas (Claude, JSON, lista)', async (t) => {
+  const errorLog = t.mock.method(console, 'error', () => {})
+  for (const [userId, breakClaude] of [
+    ['msg-refusal', () => { network.claude.refuse = true }],
+    ['msg-no-candidates', () => { network.claude.candidates = [] }],
+    ['msg-invented-album', () => { network.claude.pick = 'un-disco-inventado' }],
+  ]) {
+    useVashti()
+    network.claude.refuse = false
+    breakClaude()
+
+    const { status, body } = await askDaily(userId)
+
+    assert.ok(status >= 400, userId)
+    assert.doesNotMatch(body.error, /claude|json|lista|api/i, userId)
+  }
+  // El detalle técnico sí queda en el log del server.
+  assert.ok(errorLog.mock.calls.some((call) => /Claude/.test(String(call.arguments[0]))))
+})
+
+// --- La tapa: la imagen más grande, elegida por ancho -----------------------
+
+test('la tapa es la imagen más grande que tiene Spotify, aunque no venga primera', async () => {
+  network.claude.candidates = ['Linda Perhacs']
+  network.claude.pick = 'parallelograms'
+  network.spotify.catalog = {
+    'Linda Perhacs': [
+      spotifyAlbum({
+        id: 'parallelograms',
+        name: 'Parallelograms',
+        artists: ['Linda Perhacs'],
+        images: [
+          { url: 'https://img.example/64.jpg', width: 64, height: 64 },
+          { url: 'https://img.example/640.jpg', width: 640, height: 640 },
+          { url: 'https://img.example/300.jpg', width: 300, height: 300 },
+        ],
+      }),
+    ],
+  }
+
+  const { status, body } = await askDaily('largest-cover')
+
+  assert.equal(status, 200)
+  assert.equal(body.daily.coverUrl, 'https://img.example/640.jpg')
+})
+
+test('un álbum sin ninguna tapa usable no se propone', async () => {
+  network.claude.candidates = ['Vashti Bunyan']
+  network.claude.pick = 'lookaftering'
+  network.spotify.catalog = {
+    'Vashti Bunyan': [
+      spotifyAlbum({ id: 'diamond', name: 'Just Another Diamond Day', artists: ['Vashti Bunyan'], images: [{ url: null }] }),
+      spotifyAlbum({ id: 'lookaftering', name: 'Lookaftering', artists: ['Vashti Bunyan'] }),
+    ],
+  }
+
+  const { status } = await askDaily('no-usable-cover')
+
+  assert.equal(status, 200)
+  assert.deepEqual(listedIds(), ['lookaftering'])
 })

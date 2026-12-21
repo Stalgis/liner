@@ -4,13 +4,34 @@
 // No depende de Express ni de Vercel: recibe el body ya parseado y devuelve
 // { status, body } para que cada envoltorio lo mande como corresponda.
 
+import { setTimeout as sleep } from 'node:timers/promises'
 import Anthropic from '@anthropic-ai/sdk'
 import { startGeneration } from './generation-limits.js'
 import { verifyLinerToken } from './liner-auth.js'
 import { readDiscoteca, saveToDiscoteca } from './discoteca.js'
 
+// Límites de tiempo. Vercel corta la función a los 60 s (maxDuration en
+// vercel.json) y, cuando corta, no corre NADA más: ni el slot.finish() que
+// anota cómo terminó la Generación (la fila queda "en_curso" y le gasta el
+// cupo del día al usuario), ni la respuesta con un error claro. Por eso
+// cortamos nosotros antes, con margen.
+// Es un objeto exportado (y no constantes sueltas) para que los tests puedan
+// achicar los tiempos y probar los cortes sin esperar de verdad.
+export const timeouts = {
+  // Cada pedido a Spotify. Una búsqueda normal tarda menos de 1 s.
+  spotifyMs: 8_000,
+  // Toda la Generación: candidatos (Claude) + discos (Spotify) + Liner notes
+  // (Claude). Lo normal son ~15 s. Deja ~15 s de margen para lo que pasa
+  // antes (login, Discoteca, límite diario) y para anotar el resultado.
+  generationMs: 45_000,
+}
+
 // El SDK toma la API key de process.env.ANTHROPIC_API_KEY automáticamente.
-const anthropic = new Anthropic()
+// Sus valores por defecto (10 minutos de timeout y 2 reintentos) no entran en
+// los 60 s de Vercel: bajamos el timeout por intento y dejamos UN reintento,
+// que sirve para un error pasajero (ej. 529 "overloaded"). Igual, cada
+// llamada recibe además el corte de toda la Generación (ver askClaude).
+const anthropic = new Anthropic({ timeout: 40_000, maxRetries: 1 })
 
 // OJO (serverless): estos Map viven EN MEMORIA del proceso. En Vercel cada
 // invocación puede caer en una instancia distinta y las instancias se apagan,
@@ -103,19 +124,35 @@ function pickEdition(editions) {
   })[0]
 }
 
+// La tapa de un álbum de Spotify, o null si no tiene ninguna usable.
+// Spotify manda varios tamaños (640, 300 y 64 px). Nos quedamos con la MÁS
+// grande a propósito: el navegador la muestra como funda grande en la
+// disquería (y en pantallas retina se ve al doble), así que una de 300 px
+// se vería borrosa; por eso no se achica. Spotify suele mandarla primera,
+// pero no lo promete: elegimos por ancho. Si no trae medidas, la primera.
+function coverOf(album) {
+  const images = (album.images ?? []).filter((img) => typeof img?.url === 'string' && img.url)
+  if (images.length === 0) return null
+  const largest = images.reduce((best, img) =>
+    (img.width ?? 0) > (best.width ?? 0) ? img : best,
+  )
+  return largest.url
+}
+
 // Trae de Spotify los álbumes reales de un artista, una edición por disco.
 // Devuelve uno de:
 //   { ok: true, albums: [{ id, album, artist, releaseDate, coverUrl, spotifyUrl }] }
-//   { ok: false, reason: 'expired' | 'spotify_error' }
-async function fetchArtistAlbums(artist, token) {
+//   { ok: false, reason: 'expired' | 'rate_limited' | 'spotify_error' }
+async function fetchArtistAlbums(artist, token, signal) {
   // Sacamos comillas para no romper la sintaxis de los filtros de búsqueda.
   const q = encodeURIComponent(`artist:"${artist.replace(/"/g, '')}"`)
 
   let res
   try {
-    res = await fetch(
+    res = await spotifyGet(
       `https://api.spotify.com/v1/search?q=${q}&type=album&limit=10`,
-      { headers: { Authorization: `Bearer ${token}` } },
+      token,
+      signal,
     )
   } catch (err) {
     console.error('[fetchArtistAlbums] sin respuesta de Spotify:', err.message)
@@ -123,6 +160,7 @@ async function fetchArtistAlbums(artist, token) {
   }
 
   if (res.status === 401) return { ok: false, reason: 'expired' }
+  if (res.status === 429) return { ok: false, reason: 'rate_limited' }
   if (!res.ok) {
     console.error(`[fetchArtistAlbums] Spotify respondió ${res.status}`)
     return { ok: false, reason: 'spotify_error' }
@@ -132,7 +170,7 @@ async function fetchArtistAlbums(artist, token) {
   const items = (data.albums?.items ?? []).filter(
     (item) =>
       item?.external_urls?.spotify &&
-      item.images?.length > 0 &&
+      coverOf(item) &&
       // Solo discos: los singles no son un "álbum del día" y las
       // compilaciones suelen ser los "grandes éxitos" que el prompt evita.
       item.album_type === 'album' &&
@@ -153,11 +191,55 @@ async function fetchArtistAlbums(artist, token) {
       album: best.name,
       artist: best.artists.map((a) => a.name).join(', '),
       releaseDate: best.release_date ?? '',
-      coverUrl: best.images[0].url,
+      coverUrl: coverOf(best),
       spotifyUrl: best.external_urls.spotify,
     }
   })
   return { ok: true, albums }
+}
+
+// Señal para un pedido a Spotify: se corta a los timeouts.spotifyMs, o antes
+// si se corta toda la Generación (`generationSignal`, opcional). Sin esto, un
+// fetch que nunca responde espera para siempre.
+function spotifySignal(generationSignal) {
+  const own = AbortSignal.timeout(timeouts.spotifyMs)
+  return generationSignal ? AbortSignal.any([own, generationSignal]) : own
+}
+
+// Spotify responde 429 ("demasiados pedidos") cuando le pegamos muy seguido,
+// con un header Retry-After que dice cuántos segundos esperar. Si es menos
+// que esto, esperamos y reintentamos UNA vez; si pide más, no vale la pena
+// tener al usuario mirando la pantalla de carga.
+const MAX_RETRY_AFTER_MS = 2_000
+
+// Retry-After en milisegundos, o null si no vino o no es un número de
+// segundos (también puede ser una fecha HTTP: ahí no reintentamos).
+function retryAfterMs(res) {
+  const header = res.headers.get('retry-after')?.trim()
+  return header && /^\d+$/.test(header) ? Number(header) * 1000 : null
+}
+
+// GET a la Web API de Spotify con el token del usuario. Devuelve la Response
+// (o tira un error si no hubo respuesta). Ante un 429 con Retry-After corto,
+// espera y reintenta una vez; si sigue en 429, devuelve ese 429.
+async function spotifyGet(url, token, generationSignal) {
+  const request = () =>
+    fetch(url, {
+      headers: { Authorization: `Bearer ${token}` },
+      signal: spotifySignal(generationSignal),
+    })
+  const res = await request()
+  if (res.status !== 429) return res
+
+  const wait = retryAfterMs(res)
+  if (wait === null || wait >= MAX_RETRY_AFTER_MS) {
+    console.error(`[spotify] 429 con Retry-After=${res.headers.get('retry-after')}: no reintentamos`)
+    return res
+  }
+  console.warn(`[spotify] 429: esperamos ${wait} ms y reintentamos una vez`)
+  // Si mientras esperamos se vence la Generación, sleep() tira un error.
+  await sleep(wait, undefined, { signal: generationSignal })
+  return request()
 }
 
 // Saca el primer objeto JSON del texto de una respuesta de Claude.
@@ -177,17 +259,22 @@ function parseJson(response) {
 }
 
 // Llama a Claude y loguea tokens y tiempo (para comparar costos entre modelos).
-async function askClaude(label, { system, content, maxTokens }) {
+// `signal` corta la llamada (y su reintento) si se vence el tiempo de toda
+// la Generación.
+async function askClaude(label, { system, content, maxTokens, signal }) {
   const started = Date.now()
-  const response = await anthropic.messages.create({
-    model: MODEL,
-    max_tokens: maxTokens,
-    // effort 'low' recorta el "pensamiento": más rápido y más barato.
-    thinking: { type: 'adaptive' },
-    output_config: { effort: 'low' },
-    system,
-    messages: [{ role: 'user', content }],
-  })
+  const response = await anthropic.messages.create(
+    {
+      model: MODEL,
+      max_tokens: maxTokens,
+      // effort 'low' recorta el "pensamiento": más rápido y más barato.
+      thinking: { type: 'adaptive' },
+      output_config: { effort: 'low' },
+      system,
+      messages: [{ role: 'user', content }],
+    },
+    { signal },
+  )
   const { input_tokens, output_tokens } = response.usage
   console.log(
     `[claude] ${label}: model=${response.model} in=${input_tokens} out=${output_tokens} ${Date.now() - started}ms`,
@@ -205,6 +292,12 @@ const SPOTIFY_ERRORS = {
   spotify_error: {
     status: 502,
     error: 'No pudimos consultar Spotify, probá de nuevo.',
+  },
+  // 429 de Spotify: le estamos pidiendo demasiado seguido. Es un 503 (y no un
+  // 429) para no confundirlo con el límite diario de Generaciones de Liner.
+  rate_limited: {
+    status: 503,
+    error: 'Spotify nos pidió que esperemos un poco. Probá de nuevo en unos minutos.',
   },
 }
 
@@ -250,6 +343,14 @@ const MAX_TASTE_ITEMS = 20
 const MAX_TEXT_LENGTH = 200
 
 const INTERNAL_ERROR = 'Algo salió mal armando tu descubrimiento. Probá de nuevo.'
+const TIMEOUT_ERROR = 'Tardamos demasiado en armar tu descubrimiento. Probá de nuevo.'
+// Lo que ve el usuario cuando Claude no hace lo que le pedimos. Texto de
+// producto: el usuario no sabe (ni le importa) que atrás hay "Claude", un
+// "JSON" o una "lista"; ese detalle va al log del server.
+const REFUSAL_ERROR =
+  'Hoy no pudimos armar tu descubrimiento con estos gustos. Probá de nuevo o sumá otros.'
+const GENERATION_FAILED_ERROR =
+  'No pudimos armar tu descubrimiento esta vez. Probá de nuevo.'
 
 // Lista de textos cortos: descarta lo que no sea string, recorta y limita.
 function cleanList(value, maxItems) {
@@ -259,6 +360,51 @@ function cleanList(value, maxItems) {
     .map((item) => item.trim().slice(0, MAX_TEXT_LENGTH))
     .filter((item) => item.length > 0)
     .slice(0, maxItems)
+}
+
+// Las Liner notes que tiene que devolver Claude (además del albumId), todas
+// texto no vacío. Es el contrato con el navegador (DailyPick en
+// src/types/index.ts) y con la Discoteca.
+const LINER_NOTE_FIELDS = [
+  'year',
+  'genre',
+  'hook',
+  'artistStory',
+  'albumMoment',
+  'worldContext',
+  'whyYou',
+  'listenFor',
+]
+
+const INVALID_NOTES_ERROR =
+  'No pudimos escribir las Liner notes de tu disco. Probá de nuevo.'
+
+// Valida a mano (sin dependencias) las Liner notes de Claude. Devuelve
+//   { ok: true, notes }   solo los campos conocidos, recortados
+//   { ok: false, problem } qué estuvo mal (para el log, no para el usuario)
+// El año puede venir como número (1972): lo pasamos a texto, porque así se
+// guarda y se muestra. Cualquier otro campo tiene que ser texto.
+function validLinerNotes(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { ok: false, problem: 'no es un objeto JSON' }
+  }
+  const notes = {}
+  for (const field of LINER_NOTE_FIELDS) {
+    let value = raw[field]
+    if (field === 'year' && Number.isInteger(value)) value = String(value)
+    if (typeof value !== 'string' || value.trim() === '') {
+      return { ok: false, problem: `"${field}" falta o no es texto (${JSON.stringify(value)})` }
+    }
+    notes[field] = value.trim()
+  }
+  return { ok: true, notes }
+}
+
+// Los artistas candidatos que propone Claude: solo textos, sin repetir, a lo
+// sumo MAX_CANDIDATES (el prompt pide 4; si manda más, no los buscamos).
+const MAX_CANDIDATES = 4
+function cleanCandidates(value) {
+  return [...new Set(cleanList(value, Infinity))].slice(0, MAX_CANDIDATES)
 }
 
 // ¿Es una fecha YYYY-MM-DD a no más de un día de hoy (UTC)? El margen cubre
@@ -272,18 +418,18 @@ function isNearToday(date) {
 }
 
 // Confirma el token con Spotify y devuelve el id de esa cuenta.
-//   { ok: true, userId } | { ok: false, reason: 'expired' | 'spotify_error' }
+//   { ok: true, userId }
+//   { ok: false, reason: 'expired' | 'rate_limited' | 'spotify_error' }
 async function fetchSpotifyUserId(token) {
   let res
   try {
-    res = await fetch('https://api.spotify.com/v1/me', {
-      headers: { Authorization: `Bearer ${token}` },
-    })
+    res = await spotifyGet('https://api.spotify.com/v1/me', token)
   } catch (err) {
     console.error('[fetchSpotifyUserId] sin respuesta de Spotify:', err.message)
     return { ok: false, reason: 'spotify_error' }
   }
   if (res.status === 401) return { ok: false, reason: 'expired' }
+  if (res.status === 429) return { ok: false, reason: 'rate_limited' }
   if (!res.ok) {
     console.error(`[fetchSpotifyUserId] Spotify respondió ${res.status}`)
     return { ok: false, reason: 'spotify_error' }
@@ -451,9 +597,16 @@ async function limitedGeneration(userId, create) {
     const { status, error } = LIMIT_ERRORS[slot.reason]
     return { status, body: { error } }
   }
-  const result = await create()
-  await slot.finish(result.status === 200 ? 'ok' : 'error')
-  return result
+  // finally: el resultado se anota SIEMPRE, también si `create` tira un
+  // error inesperado. Si no, la fila queda "en_curso" y gasta cupo.
+  let outcome = 'error'
+  try {
+    const result = await create()
+    if (result.status === 200) outcome = 'ok'
+    return result
+  } finally {
+    await slot.finish(outcome)
+  }
 }
 
 // Arma un Descubrimiento del día nuevo: candidatos → discos reales → liner notes.
@@ -467,6 +620,9 @@ async function createDaily({
   spotifyToken,
   history,
 }) {
+  // Corte de toda la Generación: se le pasa a Claude y a Spotify, así nada
+  // queda colgado hasta que Vercel mate la función.
+  const signal = AbortSignal.timeout(timeouts.generationMs)
   try {
     const started = Date.now()
     const theme = ERA_THEMES[dayNumber(today) % ERA_THEMES.length]
@@ -500,24 +656,58 @@ Proponé 4 artistas candidatos para el "descubrimiento del día" de hoy (distint
 { "artists": ["string", "string", "string", "string"] }`,
       content: taste,
       maxTokens: 2000,
+      signal,
     })
     if (step1.stop_reason === 'refusal') {
-      return { status: 422, body: { error: 'Claude rechazó la solicitud.' } }
+      console.error('[daily] Claude rechazó el pedido de candidatos')
+      return { status: 422, body: { error: REFUSAL_ERROR } }
     }
-    const candidates = parseJson(step1)?.artists
-    if (!Array.isArray(candidates) || candidates.length === 0) {
-      return { status: 502, body: { error: 'Claude no devolvió artistas candidatos.' } }
+    // Lo que devuelve Claude no es confiable: puede traer números, nulls,
+    // repetidos o 30 artistas. Nos quedamos con hasta 4 textos distintos (cada
+    // uno es una búsqueda en Spotify).
+    const candidates = cleanCandidates(parseJson(step1)?.artists)
+    if (candidates.length === 0) {
+      console.error('[daily] Claude no devolvió artistas candidatos válidos')
+      return { status: 502, body: { error: GENERATION_FAILED_ERROR } }
     }
     console.log(`[daily] candidatos: ${candidates.join(' | ')}`)
 
     // --- Paso 2: Spotify trae los discos REALES de cada candidato. ---
-    const results = await Promise.all(
-      candidates.map((artist) => fetchArtistAlbums(artist, spotifyToken)),
+    // allSettled (y no all): si la búsqueda de UN candidato falla (un 500,
+    // un JSON roto), seguimos con los que respondieron en vez de tirar toda
+    // la Generación, que ya pagó la llamada a Claude.
+    const settled = await Promise.allSettled(
+      candidates.map((artist) => fetchArtistAlbums(artist, spotifyToken, signal)),
     )
-    const failed = results.find((r) => !r.ok)
-    if (failed) {
-      const { status, error } = SPOTIFY_ERRORS[failed.reason]
+    // Si Spotify falló porque se acabó el tiempo de la Generación, lo
+    // contamos como timeout (ver el catch), no como error de Spotify.
+    signal.throwIfAborted()
+
+    const answered = [] // { artist, albums } de los que respondieron bien
+    const failures = [] // el motivo de cada uno que falló
+    settled.forEach((result, i) => {
+      if (result.status === 'fulfilled' && result.value.ok) {
+        answered.push({ artist: candidates[i], albums: result.value.albums })
+      } else if (result.status === 'fulfilled') {
+        failures.push(result.value.reason)
+      } else {
+        console.error(`[daily] falló la búsqueda de "${candidates[i]}":`, result.reason)
+        failures.push('spotify_error')
+      }
+    })
+
+    if (answered.length === 0) {
+      // Fallaron todos: mostramos el motivo más útil para el usuario. Un
+      // token vencido o un 429 dicen qué hacer; lo demás es error genérico.
+      const reason =
+        ['expired', 'rate_limited'].find((r) => failures.includes(r)) ?? 'spotify_error'
+      const { status, error } = SPOTIFY_ERRORS[reason]
       return { status, body: { error } }
+    }
+    if (failures.length > 0) {
+      console.warn(
+        `[daily] ${failures.length} candidato(s) sin respuesta de Spotify (${failures.join(', ')}); seguimos con ${answered.length}`,
+      )
     }
 
     const seenKeys = new Set(
@@ -526,17 +716,19 @@ Proponé 4 artistas candidatos para el "descubrimiento del día" de hoy (distint
         return artist ? historyKey(album, artist) : null
       }),
     )
-    const albums = results
+    const albums = answered
       .flatMap((r) => r.albums)
       .filter((a) => !seenKeys.has(historyKey(a.album, a.artist)))
     console.log(`[daily] discos reales en Spotify: ${albums.length}`)
 
     if (albums.length === 0) {
-      // Ningún candidato tiene discos en Spotify: los anotamos para que al
-      // reintentar Claude proponga otros artistas.
-      remember(userId, candidates)
+      // Ningún candidato tiene discos nuevos en Spotify: los anotamos para
+      // que al reintentar Claude proponga otros artistas. Solo los que
+      // Spotify llegó a revisar: uno que falló puede tener discos.
+      const checked = answered.map((r) => r.artist)
+      remember(userId, checked)
       const { status, error } = SPOTIFY_ERRORS.not_found
-      return { status, body: { error, remember: candidates } }
+      return { status, body: { error, remember: checked } }
     }
 
     // --- Paso 3: Claude elige UNO de esa lista y escribe las liner notes. ---
@@ -568,22 +760,33 @@ La idea es que ANTES de darle play entienda de dónde viene la música. Respond�
       // El thinking gasta tokens del mismo max_tokens: 4000 deja lugar para
       // pensar Y escribir el JSON completo (con 2000 se cortaba).
       maxTokens: 4000,
+      signal,
     })
     if (step2.stop_reason === 'refusal') {
-      return { status: 422, body: { error: 'Claude rechazó la solicitud.' } }
+      console.error('[daily] Claude rechazó el pedido de Liner notes')
+      return { status: 422, body: { error: REFUSAL_ERROR } }
     }
     const notes = parseJson(step2)
     const chosen = albums.find((a) => a.id === notes?.albumId)
     if (!chosen) {
-      return { status: 502, body: { error: 'Claude no eligió un álbum de la lista.' } }
+      console.error(`[daily] Claude eligió un álbum que no está en la lista: ${notes?.albumId}`)
+      return { status: 502, body: { error: GENERATION_FAILED_ERROR } }
+    }
+
+    // El JSON de Claude no es confiable: puede faltar el año, venir en null
+    // o traer claves de más. Sin validar, la Discoteca (anio y genero son
+    // NOT NULL) rechazaba la fila en silencio y lo de más llegaba al navegador.
+    const checked = validLinerNotes(notes)
+    if (!checked.ok) {
+      console.error(`[daily] Liner notes inválidas: ${checked.problem}`)
+      return { status: 502, body: { error: INVALID_NOTES_ERROR } }
     }
 
     // Título, artista, tapa y link salen de Spotify (son reales). El año y
     // las liner notes, de Claude: el release_date de Spotify suele ser el de
     // una reedición (ej. 2011 para un disco de 1972).
-    const { albumId: _albumId, ...linerNotes } = notes
     const daily = {
-      ...linerNotes,
+      ...checked.notes,
       album: chosen.album,
       artist: chosen.artist,
       coverUrl: chosen.coverUrl,
@@ -599,6 +802,11 @@ La idea es que ANTES de darle play entienda de dónde viene la música. Respond�
 
     return { status: 200, body: { daily, cached: false, remember: [entry] } }
   } catch (err) {
+    if (signal.aborted) {
+      // Se venció el tiempo de la Generación (la cortamos nosotros).
+      console.error(`[daily] la Generación pasó los ${timeouts.generationMs} ms y se cortó`)
+      return { status: 504, body: { error: TIMEOUT_ERROR } }
+    }
     console.error('Error en createDaily:', err)
     return { status: 500, body: { error: INTERNAL_ERROR } }
   }
